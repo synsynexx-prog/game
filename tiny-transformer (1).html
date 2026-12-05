@@ -1,0 +1,2746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tiny Transformer — a decoder-only transformer you train by hand</title>
+<style>
+  :root{
+    --bg: #10111a;
+    --panel: #171927;
+    --panel-2: #1e2132;
+    --ink: #e9eaf5;
+    --ink-dim: #9698b3;
+    --line: #2b2e42;
+    --accent: #7c9cff;
+    --accent-dim: #4c5ea3;
+    --warn: #d8a758;
+    --mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+    --serif: Georgia, 'Iowan Old Style', serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family: var(--mono); font-size:14px; line-height:1.5;
+    padding:24px; max-width:980px; margin:0 auto;
+  }
+  h1{
+    font-family: var(--serif); font-weight:400; font-size:28px;
+    letter-spacing:0.3px; margin:0 0 4px 0; color:var(--ink);
+  }
+  .sub{ color:var(--ink-dim); margin-bottom:20px; font-size:13px; }
+  .sub b{ color:var(--warn); font-weight:600; }
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:6px;
+    padding:18px; margin-bottom:16px;
+  }
+  .panel h2{
+    font-family: var(--serif); font-size:16px; font-weight:400; margin:0 0 12px 0;
+    color:var(--accent); display:flex; align-items:center; gap:8px;
+  }
+  .panel h2 .n{ color:var(--ink-dim); font-family:var(--mono); font-size:12px; }
+  textarea{
+    width:100%; background:var(--panel-2); color:var(--ink); border:1px solid var(--line);
+    border-radius:4px; padding:10px; font-family:var(--mono); font-size:13px; resize:vertical;
+  }
+  button{
+    background:var(--accent-dim); color:var(--ink); border:1px solid var(--accent);
+    border-radius:4px; padding:8px 14px; font-family:var(--mono); font-size:13px;
+    cursor:pointer; transition:background 0.15s;
+  }
+  button:hover{ background:var(--accent); color:#10111a; }
+  button:disabled{ opacity:0.35; cursor:not-allowed; }
+  button.ghost{ background:transparent; color:var(--ink-dim); border-color:var(--line); }
+  button.ghost:hover{ background:var(--panel-2); color:var(--ink); }
+  .row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .stat-grid{
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-top:12px;
+  }
+  .stat{
+    background:var(--panel-2); border:1px solid var(--line); border-radius:4px;
+    padding:10px; text-align:center;
+  }
+  .stat .v{ font-size:20px; color:var(--accent); font-family:var(--serif); }
+  .stat .l{ font-size:11px; color:var(--ink-dim); text-transform:uppercase; letter-spacing:0.5px; }
+  label{ font-size:12px; color:var(--ink-dim); display:block; margin-bottom:4px; }
+  input[type=number], input[type=range], input[type=text]{
+    background:var(--panel-2); color:var(--ink); border:1px solid var(--line);
+    border-radius:4px; padding:6px 8px; font-family:var(--mono);
+  }
+  select{
+    background:var(--panel-2); color:var(--ink); border:1px solid var(--line);
+    border-radius:4px; padding:6px 8px; font-family:var(--mono);
+  }
+  .ab-wrap{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; }
+  .ab-card{
+    background:var(--panel-2); border:2px solid var(--line); border-radius:6px; padding:14px;
+    cursor:pointer; transition:border-color 0.15s; min-height:100px;
+  }
+  .ab-card:hover{ border-color:var(--accent-dim); }
+  .ab-card .tag{ color:var(--warn); font-size:11px; letter-spacing:1px; margin-bottom:6px; }
+  .ab-card .txt{ font-family:var(--serif); font-size:15px; color:var(--ink); white-space:pre-wrap; }
+  .ab-none{ text-align:center; margin-top:10px; }
+  #genOutput{ font-family:var(--serif); font-size:15px; white-space:pre-wrap; padding:12px; background:var(--panel-2); border-radius:4px; min-height:40px; }
+  .log{ font-size:11px; color:var(--ink-dim); max-height:120px; overflow-y:auto; margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
+  .badge{ display:inline-block; padding:2px 8px; border-radius:20px; font-size:11px; border:1px solid var(--line); color:var(--ink-dim); }
+  .badge.ok{ border-color:var(--accent); color:var(--accent); }
+  .badge.warn{ border-color:var(--warn); color:var(--warn); }
+  .flash{ animation: flash 0.4s ease; }
+  @keyframes flash{ 0%{ background:var(--accent-dim);} 100%{ background:var(--panel-2);} }
+  .footer-note{ font-size:12px; color:var(--ink-dim); margin-top:24px; padding-top:12px; border-top:1px solid var(--line); }
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:4px; }
+
+  .switch{ position:relative; display:inline-block; width:42px; height:22px; flex-shrink:0; }
+  .switch input{ opacity:0; width:0; height:0; }
+  .slider{ position:absolute; cursor:pointer; inset:0; background:var(--panel-2); border:1px solid var(--line); border-radius:22px; transition:0.15s; }
+  .slider:before{ position:absolute; content:""; height:14px; width:14px; left:3px; top:3px; background:var(--ink-dim); border-radius:50%; transition:0.15s; }
+  .switch input:checked + .slider{ background:var(--accent-dim); border-color:var(--accent); }
+  .switch input:checked + .slider:before{ transform:translateX(20px); background:var(--accent); }
+  .switch input:disabled + .slider{ opacity:0.4; cursor:not-allowed; }
+  .ai-toggle-row{ display:flex; align-items:center; gap:10px; }
+  .ai-toggle-row .lbl{ font-size:13px; color:var(--ink); }
+  .ai-toggle-row .lbl .small{ display:block; font-size:11px; color:var(--ink-dim); font-weight:normal; }
+  .key-row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .key-row input[type=password], .key-row input[type=text]{ min-width:260px; flex:1; }
+  .ai-verdict{ font-size:12px; color:var(--ink-dim); margin-top:8px; padding:8px 10px; background:var(--panel-2); border-radius:4px; border-left:2px solid var(--line); display:none; }
+  .ai-verdict.show{ display:block; }
+  .ai-verdict b{ color:var(--accent); }
+  .ab-card.ai-pick{ border-color:var(--accent); }
+  .ab-card.ai-reject{ opacity:0.6; }
+  .spin{ display:inline-block; width:10px; height:10px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin 0.6s linear infinite; margin-right:6px; vertical-align:-1px; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  .arch-diagram{ font-size:11px; color:var(--ink-dim); background:var(--panel-2); border-radius:4px; padding:10px 14px; margin-top:10px; line-height:1.7; }
+  .arch-diagram .layer{ color:var(--accent); }
+
+  /* ================= APP SHELL ================= */
+  :root{
+    --shell-bg: #1b1b1b;
+    --shell-sidebar: #171717;
+    --shell-hover: #272727;
+    --shell-active: #2c2c2c;
+    --shell-border: #2c2c2c;
+    --shell-ink: #ece9e4;
+    --shell-ink-dim: #8d8b86;
+    --shell-accent: #d97757;
+    --shell-serif: Georgia, 'Iowan Old Style', serif;
+    --shell-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+  html, body.app-body{
+    height:100%; margin:0; padding:0; max-width:none;
+    background:var(--shell-bg); color:var(--shell-ink);
+    font-family:var(--shell-sans);
+  }
+  .app-shell{ display:flex; height:100vh; width:100vw; overflow:hidden; }
+
+  /* ---- sidebar ---- */
+  .sidebar{
+    width:248px; flex-shrink:0; background:var(--shell-sidebar);
+    border-right:1px solid var(--shell-border);
+    display:flex; flex-direction:column; padding:14px 10px;
+  }
+  .sidebar-logo{
+    display:flex; align-items:center; gap:9px; padding:6px 8px 16px 8px;
+    font-family:var(--shell-serif); font-size:17px; color:var(--shell-ink);
+  }
+  .sidebar-logo svg{ flex-shrink:0; }
+  .side-item{
+    display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:8px;
+    color:var(--shell-ink); font-size:13.5px; cursor:pointer; user-select:none;
+    background:transparent; border:none; text-align:left; width:100%;
+    font-family:var(--shell-sans); transition:background 0.12s;
+  }
+  .side-item svg{ flex-shrink:0; opacity:0.85; }
+  .side-item:hover{ background:var(--shell-hover); }
+  .side-item.active{ background:var(--shell-active); }
+  .side-divider{ height:1px; background:var(--shell-border); margin:12px 4px; }
+  .side-section-label{
+    font-size:11px; color:var(--shell-ink-dim); text-transform:uppercase; letter-spacing:0.6px;
+    padding:8px 12px 4px 12px;
+  }
+  .side-chats{ overflow-y:auto; flex:1; margin-top:2px; }
+  .side-chat-item{
+    display:flex; align-items:center; justify-content:space-between; gap:6px;
+    padding:8px 12px; border-radius:8px; font-size:13px; color:var(--shell-ink-dim);
+    cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .side-chat-item:hover{ background:var(--shell-hover); color:var(--shell-ink); }
+  .side-chat-item.active{ background:var(--shell-active); color:var(--shell-ink); }
+  .side-chat-item .del{ opacity:0; font-size:14px; color:var(--shell-ink-dim); flex-shrink:0; }
+  .side-chat-item:hover .del{ opacity:1; }
+  .side-chat-item .del:hover{ color:var(--shell-accent); }
+  .side-empty{ color:var(--shell-ink-dim); font-size:12px; padding:8px 12px; }
+
+  /* ---- main views ---- */
+  .view{ flex:1; min-width:0; height:100vh; overflow-y:auto; display:none; }
+  .view.active{ display:flex; flex-direction:column; }
+
+  /* Train view keeps the original panel look, just scoped/scrolling inside the shell */
+  #trainView{ padding:24px; }
+  #trainView .train-inner{ max-width:980px; margin:0 auto; width:100%; }
+
+  /* ---- chat view ---- */
+  #chatView{ align-items:stretch; }
+  .chat-topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 20px; flex-shrink:0;
+  }
+  .chat-plan-badge{
+    font-size:12px; color:var(--shell-ink-dim); background:var(--shell-hover);
+    padding:5px 12px; border-radius:20px;
+  }
+  .model-picker{ position:relative; }
+  .model-picker-btn{
+    display:flex; align-items:center; gap:6px; background:transparent; border:none;
+    color:var(--shell-ink-dim); font-size:13px; cursor:pointer; padding:6px 8px; border-radius:6px;
+    font-family:var(--shell-sans);
+  }
+  .model-picker-btn:hover{ background:var(--shell-hover); color:var(--shell-ink); }
+  .model-picker-btn b{ color:var(--shell-ink); font-weight:600; }
+  .model-picker-menu{
+    position:absolute; top:calc(100% + 6px); left:0; min-width:240px; background:#232323;
+    border:1px solid var(--shell-border); border-radius:10px; padding:6px; z-index:20;
+    box-shadow:0 10px 30px rgba(0,0,0,0.4); display:none;
+  }
+  .model-picker-menu.show{ display:block; }
+  .model-picker-menu .mp-item{
+    padding:9px 10px; border-radius:7px; font-size:13px; color:var(--shell-ink); cursor:pointer;
+    display:flex; flex-direction:column; gap:1px;
+  }
+  .model-picker-menu .mp-item:hover{ background:var(--shell-hover); }
+  .model-picker-menu .mp-item .mp-sub{ font-size:11px; color:var(--shell-ink-dim); }
+  .model-picker-menu .mp-empty{ padding:10px; font-size:12px; color:var(--shell-ink-dim); }
+
+  /* empty-state hero (before first message) */
+  .chat-hero{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:20px; padding:20px;
+  }
+  .chat-hero-title{
+    display:flex; align-items:center; gap:12px; font-family:var(--shell-serif); font-size:30px; color:var(--shell-ink);
+  }
+  .chat-hero-box{ width:100%; max-width:680px; }
+  .chat-suggestions{ display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; justify-content:center; }
+  .chip{
+    display:flex; align-items:center; gap:6px; background:var(--shell-hover); color:var(--shell-ink-dim);
+    border:1px solid var(--shell-border); border-radius:20px; padding:7px 14px; font-size:12.5px; cursor:pointer;
+  }
+  .chip:hover{ color:var(--shell-ink); }
+
+  /* conversation (after first message) */
+  .chat-thread{ flex:1; overflow-y:auto; padding:24px 24px 8px 24px; }
+  .chat-thread-inner{ max-width:720px; margin:0 auto; display:flex; flex-direction:column; gap:22px; }
+  .msg-user{ align-self:flex-end; background:#232323; color:var(--shell-ink); padding:10px 15px; border-radius:14px; max-width:70%; font-size:14.5px; white-space:pre-wrap; }
+  .msg-row-assistant{ display:flex; flex-direction:column; gap:6px; max-width:82%; }
+  .msg-assistant{ color:var(--shell-ink); font-size:14.5px; line-height:1.6; white-space:pre-wrap; }
+  .msg-assistant-logo{ opacity:0.9; margin-bottom:2px; }
+  .msg-meta{ font-size:11px; color:var(--shell-ink-dim); }
+
+  /* composer, shared between hero + thread states */
+  .composer{
+    background:#232323; border:1px solid var(--shell-border); border-radius:16px;
+    padding:12px 14px 10px 14px;
+  }
+  .composer textarea{
+    width:100%; background:transparent; border:none; outline:none; resize:none;
+    color:var(--shell-ink); font-family:var(--shell-sans); font-size:14.5px; line-height:1.4;
+    max-height:200px; padding:4px 2px;
+  }
+  .composer textarea::placeholder{ color:var(--shell-ink-dim); }
+  .composer-row{ display:flex; align-items:center; justify-content:space-between; margin-top:6px; }
+  .composer-left{ display:flex; align-items:center; gap:4px; }
+  .icon-btn{
+    display:flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:8px;
+    background:transparent; border:none; color:var(--shell-ink-dim); cursor:pointer; padding:0;
+  }
+  .icon-btn:hover{ background:var(--shell-hover); color:var(--shell-ink); }
+  .send-btn{
+    display:flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:50%;
+    background:var(--shell-ink); border:none; color:#1b1b1b; cursor:pointer; padding:0;
+  }
+  .send-btn:disabled{ opacity:0.3; cursor:not-allowed; }
+  .chat-composer-wrap{ padding:10px 24px 20px 24px; flex-shrink:0; }
+  .chat-composer-wrap-inner{ max-width:720px; margin:0 auto; }
+  .disclaimer{ text-align:center; font-size:11px; color:var(--shell-ink-dim); margin-top:8px; }
+
+  /* settings popover (replaces mic button) */
+  .settings-pop{
+    position:absolute; bottom:calc(100% + 8px); right:0; width:300px; background:#232323;
+    border:1px solid var(--shell-border); border-radius:12px; padding:14px; z-index:20;
+    box-shadow:0 10px 30px rgba(0,0,0,0.4); display:none;
+  }
+  .settings-pop.show{ display:block; }
+  .settings-pop label{ font-size:12px; color:var(--shell-ink-dim); display:flex; justify-content:space-between; margin-bottom:4px; }
+  .settings-pop .sp-row{ margin-bottom:12px; }
+  .settings-pop input[type=range]{ width:100%; }
+  .settings-pop textarea{
+    width:100%; background:#1b1b1b; border:1px solid var(--shell-border); border-radius:8px;
+    color:var(--shell-ink); font-size:12.5px; padding:8px; font-family:var(--shell-sans); resize:vertical;
+  }
+  .settings-pop input[type=number]{
+    width:100%; background:#1b1b1b; border:1px solid var(--shell-border); border-radius:8px;
+    color:var(--shell-ink); font-size:12.5px; padding:6px 8px; font-family:var(--shell-sans);
+  }
+  .no-model-note{ font-size:12px; color:var(--shell-ink-dim); text-align:center; max-width:420px; }
+</style>
+</head>
+<body class="app-body">
+
+<div class="app-shell">
+
+  <!-- ================= SIDEBAR ================= -->
+  <div class="sidebar">
+    <div class="sidebar-logo">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <path d="M10 0 L11.4 8.6 L20 10 L11.4 11.4 L10 20 L8.6 11.4 L0 10 L8.6 8.6 Z" fill="#d97757"/>
+      </svg>
+      Tiny Transformer
+    </div>
+
+    <button class="side-item" id="navNewChat">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      New chat
+    </button>
+    <button class="side-item" id="navTrain">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8h3l2-5 3 10 2-5h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Train
+    </button>
+
+    <div class="side-divider"></div>
+    <div class="side-section-label">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px; margin-right:5px;"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      Saved chats
+    </div>
+    <div class="side-chats" id="sideChats">
+      <div class="side-empty">No saved chats yet</div>
+    </div>
+  </div>
+
+  <!-- ================= TRAIN VIEW (unchanged trainer, just scoped) ================= -->
+  <div class="view" id="trainView">
+  <div class="train-inner">
+<h1>Tiny Transformer</h1>
+<div class="sub">
+  A small decoder-only transformer that trains <b>in this browser tab</b>, CPU only, saved to <b>IndexedDB</b> on your machine.
+  Same idea as <b>Tiny Brain</b> (the GRU version) but a different architecture underneath: instead of reading text
+  one character at a time through a recurrent hidden state, this model looks at the <b>whole window of characters at once</b>
+  and uses self-attention to decide which earlier positions matter for predicting the next one. At this parameter count
+  (defaults ~1.5M) it will still only learn the shape and rhythm of your text, not facts — that's a size limit, not a bug,
+  same as before.
+</div>
+
+<!-- STEP 1: CORPUS -->
+<div class="panel">
+  <h2>1. Feed it text <span class="n">— training corpus</span></h2>
+  <div class="sub" style="margin-bottom:10px;">
+    Paste some text below. Keep it to a few thousand–tens of thousands of characters — this is a tiny model with ~1–2M
+    parameters at the default settings, so a full Wikipedia dump would take days in a browser tab and wouldn't fit in
+    memory anyway. A few solid Wikipedia articles pasted in works great as a starting corpus.
+  </div>
+  <textarea id="corpus" rows="8" placeholder="Paste text here (a few Wikipedia articles, a book excerpt, anything)..."></textarea>
+  <div class="row" style="margin-top:10px;">
+    <button id="loadSample">Load sample text</button>
+    <span class="badge" id="corpusStat">0 characters</span>
+  </div>
+
+  <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--line);">
+    <label style="margin-bottom:6px;">Or load real web text from FineWeb <span style="color:var(--ink-dim); font-weight:normal;">— pulls live rows via the Hugging Face datasets-server API, no copy-pasting required</span></label>
+    <div class="row">
+      <button id="loadFineweb">Load from FineWeb</button>
+      <input type="number" id="finewebRows" value="20" min="1" max="100" step="1" style="width:70px;" title="Number of rows to pull">
+      <label style="margin:0; display:inline;">rows</label>
+      <span class="badge" id="finewebStatus" style="display:none;"></span>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <button id="loadTinystories">Load from TinyStories</button>
+      <input type="number" id="tinystoriesRows" value="60" min="1" max="200" step="1" style="width:70px;" title="Number of stories to pull">
+      <label style="margin:0; display:inline;">stories</label>
+      <span class="badge" id="tinystoriesStatus" style="display:none;"></span>
+    </div>
+    <div class="sub" style="margin-top:8px; font-size:11px;">
+      Both pull directly from <span style="color:var(--ink-dim);">datasets-server.huggingface.co</span> (the same API backing the embedded viewer)
+      and concatenate rows into the corpus box above, appending to whatever is already there — clear the box first for a clean corpus.
+      <b style="color:var(--warn);">TinyStories</b> is simple, short, repetitive children's stories written specifically to be learnable by tiny models
+      like this one — it will train into something coherent much faster than FineWeb's noisy full-length web pages.
+      Requires your browser to have network access to huggingface.co when you open this file.
+    </div>
+  </div>
+</div>
+
+<!-- STEP 2: MODEL CONFIG + INIT -->
+<div class="panel">
+  <h2>2. Build the network</h2>
+  <div class="row" style="margin-bottom:12px;">
+    <div>
+      <label>Model dim (d_model)</label>
+      <input type="number" id="dModel" value="192" min="16" max="384" step="16">
+    </div>
+    <div>
+      <label>Attention heads</label>
+      <input type="number" id="nHeads" value="8" min="1" max="16" step="1">
+    </div>
+    <div>
+      <label>Layers (blocks)</label>
+      <input type="number" id="nLayers" value="4" min="1" max="8" step="1">
+    </div>
+    <div>
+      <label>Feed-forward dim</label>
+      <input type="number" id="dHidden" value="512" min="32" max="1024" step="32">
+    </div>
+    <div>
+      <label>Sequence length (context)</label>
+      <input type="number" id="seqLen" value="48" min="8" max="256" step="8">
+    </div>
+    <div style="align-self:end;">
+      <button id="buildModel">Build / rebuild network</button>
+    </div>
+  </div>
+  <div class="sub" style="margin:0 0 4px 0; font-size:11px;">
+    d_model must divide evenly by heads (each head gets a d_model/heads-wide slice). Defaults land around 1.5M params,
+    matching what you'd get from the GRU version at similar scale.
+  </div>
+  <div class="stat-grid">
+    <div class="stat"><div class="v" id="statParams">—</div><div class="l">parameters</div></div>
+    <div class="stat"><div class="v" id="statVocab">—</div><div class="l">vocab (chars)</div></div>
+    <div class="stat"><div class="v" id="statStep">0</div><div class="l">train steps</div></div>
+    <div class="stat"><div class="v" id="statLoss">—</div><div class="l">loss</div></div>
+  </div>
+  <div class="row" style="margin-top:14px;">
+    <span class="badge" id="modelStatus">no model built yet</span>
+  </div>
+  <div class="arch-diagram">
+    tokens → <span class="layer">[token emb + position emb]</span> →
+    ×N <span class="layer">[LayerNorm → causal self-attention → +residual → LayerNorm → feed-forward → +residual]</span>
+    → <span class="layer">LayerNorm</span> → <span class="layer">output projection</span> → next-char probabilities
+    <br>Every position can attend to itself and everything before it (causal mask), all in one forward pass — no hidden
+    state carried step-by-step like the GRU. That's the main architectural difference.
+  </div>
+</div>
+
+<!-- STEP 3: PRETRAIN -->
+<div class="panel">
+  <h2>3. Base training <span class="n">— learn language shape from your corpus</span></h2>
+  <div class="sub" style="margin-bottom:10px;">
+    This step runs standard next-character prediction over your corpus, exactly like the GRU version — the difference
+    is entirely in how the forward/backward pass computes gradients, not in what it's being trained to do.
+    Weight updates use Adam (adaptive per-parameter learning rates), same as before.
+  </div>
+  <div class="row" style="margin-top:12px;">
+    <div class="ai-toggle-row">
+      <label class="switch">
+        <input type="checkbox" id="targetLossEnabled">
+        <span class="slider"></span>
+      </label>
+      <div class="lbl">Auto-stop at target loss
+        <span class="small">Stops Auto-train / timed runs once the average of the last 3 batch losses lands in range</span>
+      </div>
+    </div>
+    <div>
+      <label>Min</label>
+      <input type="number" id="targetLossMin" value="1.0" min="0" max="10" step="0.1" style="width:70px;">
+    </div>
+    <div>
+      <label>Max</label>
+      <input type="number" id="targetLossMax" value="1.5" min="0" max="10" step="0.1" style="width:70px;">
+    </div>
+    <div style="align-self:end;">
+      <span class="badge" id="targetLossStatus" style="display:none;"></span>
+    </div>
+  </div>
+  <div class="sub" style="margin-top:6px; font-size:11px;">
+    1.0–1.5 nats/char is a reasonable default sweet spot for a tiny character-level model: below ~2.0 it's usually
+    producing recognizable word shapes and short real words, and below ~1.0 it's often started memorizing the corpus
+    rather than generalizing (especially on a small corpus) — so 1.0–1.5 tends to land in between. The right number
+    still depends on your corpus size/repetitiveness and vocab, so treat this as a starting point, not a hard law —
+    watch the actual generated text (Step 4/5) alongside the number.
+  </div>
+  <div class="row" style="margin-top:12px;">
+    <div>
+      <label>Steps per batch click</label>
+      <input type="number" id="stepsPerClick" value="200" min="10" max="2000" step="10">
+    </div>
+    <div>
+      <label>Learning rate</label>
+      <input type="number" id="lr" value="0.003" min="0.0001" max="1" step="0.001">
+    </div>
+    <div>
+      <label>Micro-batch size</label>
+      <input type="number" id="microBatch" value="1" min="1" max="32" step="1">
+    </div>
+    <div style="align-self:end;">
+      <button id="trainBatch" disabled>Train 200 steps</button>
+    </div>
+    <div style="align-self:end;">
+      <button id="trainAuto" class="ghost" disabled>Auto-train (toggle)</button>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px;">
+    <div>
+      <label>Hours</label>
+      <input type="number" id="durH" value="0" min="0" max="24" step="1" style="width:60px;">
+    </div>
+    <div>
+      <label>Minutes</label>
+      <input type="number" id="durM" value="10" min="0" max="59" step="1" style="width:60px;">
+    </div>
+    <div>
+      <label>Seconds</label>
+      <input type="number" id="durS" value="0" min="0" max="59" step="1" style="width:60px;">
+    </div>
+    <div style="align-self:end;">
+      <button id="trainTimed" disabled>Train for set duration</button>
+    </div>
+    <div style="align-self:end;">
+      <span class="badge" id="timedStatus" style="display:none;"></span>
+    </div>
+  </div>
+  <div class="sub" style="margin-top:8px; font-size:11px;">
+    Keep this browser tab open and in the foreground during a timed run — browsers throttle or pause JS timers in
+    background tabs, which will slow or stall training. Each transformer step is more expensive per-step than the
+    GRU's (attention is O(sequence length²), not O(length)) — expect fewer steps/sec at the same sequence length.
+    <br><br>
+    <b>Micro-batch size</b>: groups this many random windows into one gradient-accumulated weight update instead of
+    one update per window. Total forward/backward compute per "step" scales with this number (a batch of 8 does
+    ~8x the math), but you get fewer, less noisy Adam updates — often lets you push learning rate a bit higher and
+    reach a given loss in fewer effective steps. At higher param counts (10M+) this tends to be a net win on wall-clock
+    time; start at 4-8 and watch whether loss trends down faster per minute, not per step.
+  </div>
+  <div class="log" id="trainLog"></div>
+</div>
+
+<!-- STEP 4: GENERATE + A/B PREFERENCE -->
+<div class="panel">
+  <h2>4. Preference training <span class="n">— A/B feedback loop</span></h2>
+  <div class="sub" style="margin-bottom:10px;">
+    Give it a prompt. It generates two continuations. Pick the better one (or neither) — that nudges the weights
+    to make the chosen style/content more likely and the rejected one less likely. This shapes behavior on top of
+    whatever the base training already taught it; it can't invent knowledge or coherence the base model doesn't have.
+  </div>
+  <div class="row" style="margin-bottom:10px;">
+    <input type="text" id="promptInput" placeholder="Prompt, e.g. 'The history of'" style="flex:1; min-width:200px;">
+    <div>
+      <label style="display:inline;">temp</label>
+      <input type="range" id="temp" min="0.3" max="1.5" step="0.05" value="0.8">
+    </div>
+    <div>
+      <label>chars per option</label>
+      <input type="number" id="abGenLen" value="120" min="20" max="2000" step="20" style="width:90px;">
+    </div>
+    <button id="genAB" disabled>Generate A / B</button>
+  </div>
+  <div class="sub" style="margin-top:-4px; margin-bottom:10px; font-size:11px;">
+    Note: this is a character-level model — there's no word/sub-word tokenizer here, so "length" is measured in
+    characters, not tokens. Generation is autoregressive: each new character requires a fresh forward pass over the
+    trailing context window (up to "sequence length" characters), so longer generations take proportionally longer
+    and — as with the GRU — drift further from anything grounded, so scrutinize long A/B pairs before accepting.
+  </div>
+  <div class="row" style="margin-bottom:10px;">
+    <label style="display:flex; align-items:center; gap:6px; margin-bottom:0; cursor:pointer;">
+      <input type="checkbox" id="autoGenToggle" style="width:auto;">
+      Auto-generate — after each pick, generate a new A/B pair with the same prompt
+    </label>
+  </div>
+  <div id="abPromptEcho" style="display:none; font-size:12px; color:var(--ink-dim); margin-bottom:6px;"></div>
+  <div class="ab-wrap" id="abWrap" style="display:none;">
+    <div class="ab-card" id="cardA"><div class="tag">OPTION A</div><div class="txt" id="txtA"></div></div>
+    <div class="ab-card" id="cardB"><div class="tag">OPTION B</div><div class="txt" id="txtB"></div></div>
+  </div>
+  <div class="ab-none" id="abNoneWrap" style="display:none;">
+    <button class="ghost" id="pickNone">Neither is better</button>
+  </div>
+  <div class="stat-grid" style="margin-top:14px;">
+    <div class="stat"><div class="v" id="statPrefs">0</div><div class="l">preferences given</div></div>
+    <div class="stat"><div class="v" id="statAiPrefs">0</div><div class="l">AI-judged</div></div>
+    <div class="stat"><div class="v" id="statAiRejects">0</div><div class="l">AI rejected (neither)</div></div>
+  </div>
+</div>
+
+<!-- STEP 4b: AI-ASSISTED JUDGING -->
+<div class="panel">
+  <h2>4b. AI train <span class="n">— let Gemini judge A/B instead of you</span></h2>
+  <div class="sub" style="margin-bottom:10px;">
+    Optional. Instead of you clicking A, B, or neither, Gemini reads both generated options and picks a winner
+    (or neither) using its own judgment of which continuation reads better. That verdict is fed into the exact
+    same preference-nudge used by manual clicks above — Gemini is acting as an automated judge, not as a trainer
+    that touches the network's weights directly. Your key is stored only in this browser's localStorage and is
+    sent straight from your browser to Google's API — it never passes through us.
+  </div>
+  <div class="key-row" style="margin-bottom:10px;">
+    <div style="flex:1; min-width:260px;">
+      <label>Gemini API key</label>
+      <input type="password" id="geminiKey" placeholder="paste your Gemini API key">
+    </div>
+    <div>
+      <label>Model</label>
+      <input type="text" id="geminiModel" value="gemini-flash-lite-latest" style="width:200px;">
+    </div>
+    <div style="align-self:end;">
+      <button id="saveGeminiKey" class="ghost">Save key</button>
+    </div>
+    <div style="align-self:end;">
+      <span class="badge" id="geminiKeyStatus">no key saved</span>
+    </div>
+  </div>
+  <div class="ai-toggle-row">
+    <label class="switch">
+      <input type="checkbox" id="aiTrainToggle">
+      <span class="slider"></span>
+    </label>
+    <span class="lbl">AI train
+      <span class="small">When on: each new A/B pair is judged automatically by Gemini instead of waiting for your click. You can still click A/B/neither yourself at any time — manual and AI judging share the same feedback loop.</span>
+    </span>
+  </div>
+  <div class="ai-verdict" id="aiVerdict"></div>
+</div>
+
+<!-- STEP 4c: TEACHER CHAT TRAINING -->
+<div class="panel">
+  <h2>4c. Teacher training <span class="n">— chat with an AI teacher, approve good answers, train on those</span></h2>
+  <div class="sub" style="margin-bottom:10px;">
+    Easier than A/B: instead of judging garbled self-generated text, you have a real conversation with a teacher AI
+    (Gemini, same key/model as 4b above). For each of its replies you click <b>Approve</b> or <b>Disapprove</b>.
+    Approved (your message → teacher's reply) pairs collect into a small dataset. When you're ready, click
+    <b>Train on approved examples</b> — that runs real supervised training steps (same forward/backward/Adam update
+    as the corpus training above) on just those pairs, so the tiny model learns your chosen question→answer style
+    directly, instead of only learning to imitate your raw corpus.
+  </div>
+  <div class="row" style="margin-bottom:10px;">
+    <div style="flex:1; min-width:280px;">
+      <label>Teacher personality <span style="font-weight:normal;">— shapes how the teacher answers, so the training data isn't just generic assistant-speak</span></label>
+      <textarea id="teacherPersonality" rows="2" style="width:100%;" placeholder="e.g. Answer like a blunt old sea captain. Keep replies to 1-2 short sentences. Never say 'as an AI'.">Answer naturally and conversationally in 1-3 short sentences. Avoid sounding like a generic corporate AI assistant — no "As an AI, I..." or long hedging disclaimers. Be direct and a little personable.</textarea>
+    </div>
+  </div>
+  <div class="sub" style="margin-top:-4px; margin-bottom:10px; font-size:11px;">
+    Uses the Gemini API key and model saved in the "4b. AI train" panel above — save a key there first if you haven't.
+  </div>
+  <div id="teacherChatLog" style="max-height:320px; overflow-y:auto; background:var(--panel-2); border:1px solid var(--line); border-radius:4px; padding:10px; margin-bottom:10px;">
+    <div class="sub" style="font-size:12px; margin:0;">No messages yet — say something to the teacher below.</div>
+  </div>
+  <div class="row" style="margin-bottom:10px;">
+    <input type="text" id="teacherInput" placeholder="Say something to the teacher…" style="flex:1; min-width:200px;">
+    <button id="teacherSend">Send</button>
+  </div>
+  <div class="row" style="margin-bottom:10px; align-items:flex-end;">
+    <div>
+      <label>Epochs over approved set</label>
+      <input type="number" id="teacherEpochs" value="8" min="1" max="100" step="1" style="width:80px;">
+    </div>
+    <div>
+      <label>Learning rate</label>
+      <input type="number" id="teacherLr" value="0.003" min="0.0001" max="1" step="0.001" style="width:100px;">
+    </div>
+    <button id="trainTeacher" disabled>Train on approved examples</button>
+    <button id="exportTeacherData" class="ghost">Export approved (.json)</button>
+    <button id="importTeacherDataBtn" class="ghost">Import (.json)</button>
+    <input type="file" id="importTeacherData" accept=".json,application/json" style="display:none;">
+    <button id="clearTeacherData" class="ghost">Clear approved</button>
+  </div>
+  <div class="stat-grid">
+    <div class="stat"><div class="v" id="statApproved">0</div><div class="l">approved examples</div></div>
+    <div class="stat"><div class="v" id="statDisapproved">0</div><div class="l">disapproved</div></div>
+    <div class="stat"><div class="v" id="statTeacherSteps">0</div><div class="l">teacher-train steps</div></div>
+  </div>
+  <div class="log" id="teacherLog"></div>
+</div>
+
+<!-- STEP 5: FREE GENERATION -->
+<div class="panel">
+  <h2>5. Just generate</h2>
+  <div class="row" style="margin-bottom:10px;">
+    <input type="text" id="freePrompt" placeholder="Prompt" style="flex:1; min-width:200px;">
+    <input type="number" id="genLen" value="200" min="20" max="1000" step="20" style="width:80px;">
+    <button id="genFree" disabled>Generate</button>
+  </div>
+  <div id="genOutput">—</div>
+</div>
+
+<!-- STEP 6: SAVE/LOAD -->
+<div class="panel">
+  <h2>6. Save state <span class="n">— IndexedDB, stays on your machine</span></h2>
+  <div class="row">
+    <input type="text" id="saveName" placeholder="save name" value="tiny-transformer-1" style="width:200px;">
+    <button id="saveModel">Save to browser</button>
+    <button id="loadModel" class="ghost">Load</button>
+    <button id="listSaves" class="ghost">List saves</button>
+    <button id="deleteSave" class="ghost">Delete</button>
+  </div>
+  <div class="log" id="saveLog"></div>
+</div>
+
+<div class="footer-note">
+  On architecture: this is a decoder-only transformer, the same family as GPT-style models, just at a scale small
+  enough to train live in a browser tab. Causal self-attention lets every position look back at every earlier
+  position directly (no information bottleneck from squeezing everything through one recurrent hidden state, the
+  way the GRU had to) — in exchange it costs more compute per step, since attention scores are computed between
+  every pair of positions in the window. At this size (~1–2M params) that trade mostly shows up as slower training,
+  not smarter output — the ceiling on what a network this small can learn is still the number of parameters, not
+  the architecture. A bigger transformer typically makes better use of additional parameters than a bigger GRU
+  would, but "bigger" here is still nowhere near the scale where that advantage shows up clearly.
+  <br><br>
+  On "AI train": Gemini cannot run gradient descent on this network — the math (forward pass, backprop, weight updates)
+  all still happens locally in your browser, exactly as with manual training. What Gemini does is replace you as the
+  judge in the A/B preference loop: it reads both generated options and picks a winner (or neither), and that pick
+  gets fed into the same <code>preferenceStep</code> a manual click triggers. It's an automated labeler standing in
+  for your clicks, not a second training mechanism.
+</div>
+
+  </div>
+  </div><!-- /trainView -->
+
+  <!-- ================= CHAT VIEW ================= -->
+  <div class="view" id="chatView">
+    <div class="chat-topbar">
+      <div class="model-picker">
+        <button class="model-picker-btn" id="modelPickerBtn">
+          <b id="modelPickerLabel">Select a model</b>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="model-picker-menu" id="modelPickerMenu"></div>
+      </div>
+      <span class="chat-plan-badge">Runs on your saved models</span>
+    </div>
+
+    <!-- empty-state hero, shown before the first message -->
+    <div class="chat-hero" id="chatHero">
+      <div class="chat-hero-title">
+        <svg width="26" height="26" viewBox="0 0 20 20" fill="none"><path d="M10 0 L11.4 8.6 L20 10 L11.4 11.4 L10 20 L8.6 11.4 L0 10 L8.6 8.6 Z" fill="#d97757"/></svg>
+        Tiny Transformer chat?
+      </div>
+      <div class="chat-hero-box">
+        <div class="composer">
+          <textarea id="heroInput" rows="1" placeholder="How can I help you today?"></textarea>
+          <div class="composer-row">
+            <div class="composer-left">
+              <button class="icon-btn" title="Attachments (not supported)" disabled>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; position:relative;">
+              <button class="icon-btn" id="settingsBtnHero" title="Chat settings">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.5v1.4M8 13.1v1.4M14.5 8h-1.4M2.9 8H1.5M12.6 3.4l-1 1M4.4 11.6l-1 1M12.6 12.6l-1-1M4.4 4.4l-1-1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+              </button>
+              <button class="send-btn" id="heroSendBtn">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 11V3M3 6.5L7 3l4 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="settings-pop" id="settingsPopHero"></div>
+            </div>
+          </div>
+        </div>
+        <div class="chat-suggestions">
+          <div class="chip">Write</div>
+          <div class="chip">Learn</div>
+          <div class="chip">Code</div>
+          <div class="chip">Life stuff</div>
+        </div>
+      </div>
+      <div class="no-model-note" id="noModelNote" style="display:none;">
+        Pick a model above to start — train and save one first if the list is empty.
+      </div>
+    </div>
+
+    <!-- conversation thread, shown after the first message -->
+    <div class="chat-thread" id="chatThread" style="display:none;">
+      <div class="chat-thread-inner" id="chatThreadInner"></div>
+    </div>
+    <div class="chat-composer-wrap" id="chatComposerWrap" style="display:none;">
+      <div class="chat-composer-wrap-inner">
+        <div class="composer">
+          <textarea id="chatInput" rows="1" placeholder="Write a message..."></textarea>
+          <div class="composer-row">
+            <div class="composer-left">
+              <button class="icon-btn" title="Attachments (not supported)" disabled>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; position:relative;">
+              <button class="icon-btn" id="settingsBtn" title="Chat settings">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.5v1.4M8 13.1v1.4M14.5 8h-1.4M2.9 8H1.5M12.6 3.4l-1 1M4.4 11.6l-1 1M12.6 12.6l-1-1M4.4 4.4l-1-1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+              </button>
+              <button class="send-btn" id="chatSendBtn">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 11V3M3 6.5L7 3l4 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="settings-pop" id="settingsPop"></div>
+            </div>
+          </div>
+        </div>
+        <div class="disclaimer">Tiny Transformer is a hand-trained model and can make mistakes (or a lot of noise).</div>
+      </div>
+    </div>
+  </div><!-- /chatView -->
+
+</div><!-- /app-shell -->
+
+<script type="text/plain" id="worker-src">
+// ============================================================
+// TINY TRANSFORMER — a small decoder-only transformer, hand-rolled.
+// No external ML libraries: everything is plain JS typed arrays
+// so it can run entirely client-side, CPU only, at this scale.
+// ============================================================
+
+// ---------- helpers ----------
+function zeros(n){ return new Float32Array(n); }
+function randInit(n, scale){
+  const a = new Float32Array(n);
+  for(let i=0;i<n;i++) a[i] = (Math.random()*2-1)*scale;
+  return a;
+}
+function gelu(x){
+  return 0.5*x*(1+Math.tanh(0.7978845608028654*(x+0.044715*x*x*x)));
+}
+function geluGrad(x){
+  const c = 0.7978845608028654;
+  const x3 = x*x*x;
+  const inner = c*(x+0.044715*x3);
+  const t = Math.tanh(inner);
+  const sech2 = 1 - t*t;
+  const dinner = c*(1+0.134145*x*x);
+  return 0.5*(1+t) + 0.5*x*sech2*dinner;
+}
+
+// Dense layer: y = x*W + b, x is [inDim], W is [inDim x outDim] row-major
+class Dense{
+  constructor(inDim, outDim, scale){
+    this.inDim=inDim; this.outDim=outDim;
+    const s = scale!==undefined ? scale : Math.sqrt(2/(inDim+outDim));
+    this.W = randInit(inDim*outDim, s);
+    this.b = zeros(outDim);
+    this.gW = zeros(inDim*outDim);
+    this.gb = zeros(outDim);
+    this.mW = zeros(inDim*outDim); this.vW = zeros(inDim*outDim);
+    this.mb = zeros(outDim); this.vb = zeros(outDim);
+    this.adamT = 0;
+  }
+  forward(x){
+    const inDim=this.inDim, outDim=this.outDim, W=this.W, b=this.b;
+    const y = new Float32Array(outDim);
+    for(let o=0;o<outDim;o++) y[o]=b[o];
+    for(let i=0;i<inDim;i++){
+      const xi = x[i];
+      if(xi===0) continue;
+      const base=i*outDim;
+      for(let o=0;o<outDim;o++) y[o]+=W[base+o]*xi;
+    }
+    return y;
+  }
+  backward(x, dY){
+    const inDim=this.inDim, outDim=this.outDim, W=this.W, gW=this.gW, gb=this.gb;
+    const dX = new Float32Array(inDim);
+    for(let o=0;o<outDim;o++) gb[o]+=dY[o];
+    for(let i=0;i<inDim;i++){
+      const xi=x[i];
+      const base=i*outDim;
+      let acc=0;
+      for(let o=0;o<outDim;o++){
+        gW[base+o]+=dY[o]*xi;
+        acc += W[base+o]*dY[o];
+      }
+      dX[i]=acc;
+    }
+    return dX;
+  }
+  zeroGrad(){ this.gW.fill(0); this.gb.fill(0); }
+  step(lr, clip){
+    const b1=0.9,b2=0.999,eps=1e-8;
+    this.adamT++;
+    const bc1=1-Math.pow(b1,this.adamT), bc2=1-Math.pow(b2,this.adamT);
+    for(let i=0;i<this.gW.length;i++){
+      let g=this.gW[i]; if(g>clip)g=clip; if(g<-clip)g=-clip;
+      this.mW[i]=b1*this.mW[i]+(1-b1)*g;
+      this.vW[i]=b2*this.vW[i]+(1-b2)*g*g;
+      const mHat=this.mW[i]/bc1, vHat=this.vW[i]/bc2;
+      this.W[i]-=lr*mHat/(Math.sqrt(vHat)+eps);
+    }
+    for(let i=0;i<this.gb.length;i++){
+      let g=this.gb[i]; if(g>clip)g=clip; if(g<-clip)g=-clip;
+      this.mb[i]=b1*this.mb[i]+(1-b1)*g;
+      this.vb[i]=b2*this.vb[i]+(1-b2)*g*g;
+      const mHat=this.mb[i]/bc1, vHat=this.vb[i]/bc2;
+      this.b[i]-=lr*mHat/(Math.sqrt(vHat)+eps);
+    }
+  }
+  serialize(){ return {W:Array.from(this.W), b:Array.from(this.b), mW:Array.from(this.mW), vW:Array.from(this.vW), mb:Array.from(this.mb), vb:Array.from(this.vb), adamT:this.adamT}; }
+  load(o){
+    this.W=Float32Array.from(o.W); this.b=Float32Array.from(o.b);
+    if(o.mW){ this.mW=Float32Array.from(o.mW); this.vW=Float32Array.from(o.vW); this.mb=Float32Array.from(o.mb); this.vb=Float32Array.from(o.vb); this.adamT=o.adamT||0; }
+  }
+}
+
+// LayerNorm over the feature dimension for a single vector
+class LayerNorm{
+  constructor(dim){
+    this.dim=dim;
+    this.gamma = new Float32Array(dim).fill(1);
+    this.beta = zeros(dim);
+    this.gGamma = zeros(dim); this.gBeta = zeros(dim);
+    this.mGamma=zeros(dim); this.vGamma=zeros(dim);
+    this.mBeta=zeros(dim); this.vBeta=zeros(dim);
+    this.adamT=0;
+  }
+  forward(x){
+    const n=this.dim;
+    let mean=0; for(let i=0;i<n;i++) mean+=x[i]; mean/=n;
+    let varr=0; for(let i=0;i<n;i++){ const d=x[i]-mean; varr+=d*d; } varr/=n;
+    const std = Math.sqrt(varr+1e-5);
+    const xhat = new Float32Array(n);
+    for(let i=0;i<n;i++) xhat[i]=(x[i]-mean)/std;
+    const y = new Float32Array(n);
+    for(let i=0;i<n;i++) y[i]=this.gamma[i]*xhat[i]+this.beta[i];
+    return {y, cache:{xhat, std, n}};
+  }
+  backward(cache, dY){
+    const {xhat, std, n} = cache;
+    for(let i=0;i<n;i++){ this.gGamma[i]+=dY[i]*xhat[i]; this.gBeta[i]+=dY[i]; }
+    const dxhat = new Float32Array(n);
+    for(let i=0;i<n;i++) dxhat[i]=dY[i]*this.gamma[i];
+    let sum1=0, sum2=0;
+    for(let i=0;i<n;i++){ sum1+=dxhat[i]; sum2+=dxhat[i]*xhat[i]; }
+    const dX = new Float32Array(n);
+    for(let i=0;i<n;i++){
+      dX[i] = (dxhat[i] - sum1/n - xhat[i]*sum2/n) / std;
+    }
+    return dX;
+  }
+  zeroGrad(){ this.gGamma.fill(0); this.gBeta.fill(0); }
+  step(lr, clip){
+    const b1=0.9,b2=0.999,eps=1e-8;
+    this.adamT++;
+    const bc1=1-Math.pow(b1,this.adamT), bc2=1-Math.pow(b2,this.adamT);
+    for(let i=0;i<this.dim;i++){
+      let g=this.gGamma[i]; if(g>clip)g=clip; if(g<-clip)g=-clip;
+      this.mGamma[i]=b1*this.mGamma[i]+(1-b1)*g;
+      this.vGamma[i]=b2*this.vGamma[i]+(1-b2)*g*g;
+      this.gamma[i]-=lr*(this.mGamma[i]/bc1)/(Math.sqrt(this.vGamma[i]/bc2)+eps);
+    }
+    for(let i=0;i<this.dim;i++){
+      let g=this.gBeta[i]; if(g>clip)g=clip; if(g<-clip)g=-clip;
+      this.mBeta[i]=b1*this.mBeta[i]+(1-b1)*g;
+      this.vBeta[i]=b2*this.vBeta[i]+(1-b2)*g*g;
+      this.beta[i]-=lr*(this.mBeta[i]/bc1)/(Math.sqrt(this.vBeta[i]/bc2)+eps);
+    }
+  }
+  serialize(){ return {gamma:Array.from(this.gamma), beta:Array.from(this.beta), mGamma:Array.from(this.mGamma), vGamma:Array.from(this.vGamma), mBeta:Array.from(this.mBeta), vBeta:Array.from(this.vBeta), adamT:this.adamT}; }
+  load(o){
+    this.gamma=Float32Array.from(o.gamma); this.beta=Float32Array.from(o.beta);
+    if(o.mGamma){ this.mGamma=Float32Array.from(o.mGamma); this.vGamma=Float32Array.from(o.vGamma); this.mBeta=Float32Array.from(o.mBeta); this.vBeta=Float32Array.from(o.vBeta); this.adamT=o.adamT||0; }
+  }
+}
+
+// Causal multi-head self-attention over a full sequence at once.
+class CausalSelfAttention{
+  constructor(dModel, nHeads){
+    this.dModel=dModel; this.nHeads=nHeads; this.dHead=dModel/nHeads;
+    if(!Number.isInteger(this.dHead)) throw new Error('dModel must be divisible by nHeads');
+    this.Wq = new Dense(dModel, dModel);
+    this.Wk = new Dense(dModel, dModel);
+    this.Wv = new Dense(dModel, dModel);
+    this.Wo = new Dense(dModel, dModel);
+  }
+  forward(xs){
+    const T = xs.length, dModel=this.dModel, nHeads=this.nHeads, dHead=this.dHead;
+    const Q = xs.map(x=>this.Wq.forward(x));
+    const K = xs.map(x=>this.Wk.forward(x));
+    const V = xs.map(x=>this.Wv.forward(x));
+    const scale = 1/Math.sqrt(dHead);
+    const concatOut = xs.map(()=>new Float32Array(dModel));
+    const attnCache = [];
+    for(let h=0; h<nHeads; h++){
+      const off = h*dHead;
+      for(let t=0;t<T;t++){
+        const scores = new Float32Array(t+1);
+        let maxS=-Infinity;
+        for(let s=0;s<=t;s++){
+          let dot=0;
+          for(let d=0;d<dHead;d++) dot += Q[t][off+d]*K[s][off+d];
+          dot*=scale;
+          scores[s]=dot;
+          if(dot>maxS) maxS=dot;
+        }
+        const exps = new Float32Array(t+1);
+        let sum=0;
+        for(let s=0;s<=t;s++){ const e=Math.exp(scores[s]-maxS); exps[s]=e; sum+=e; }
+        const probs = new Float32Array(t+1);
+        for(let s=0;s<=t;s++) probs[s]=exps[s]/sum;
+        for(let d=0;d<dHead;d++){
+          let acc=0;
+          for(let s=0;s<=t;s++) acc += probs[s]*V[s][off+d];
+          concatOut[t][off+d]=acc;
+        }
+        attnCache.push({h,t,probs});
+      }
+    }
+    const ys = concatOut.map(c=>this.Wo.forward(c));
+    return { ys, cache:{ xs, Q, K, V, concatOut, attnCache, T } };
+  }
+  backward(cache, dYs){
+    const { xs, Q, K, V, concatOut, attnCache, T } = cache;
+    const dModel=this.dModel, nHeads=this.nHeads, dHead=this.dHead, scale=1/Math.sqrt(dHead);
+    const dConcat = dYs.map((dy,t)=>this.Wo.backward(concatOut[t], dy));
+    const dQ = xs.map(()=>new Float32Array(dModel));
+    const dK = xs.map(()=>new Float32Array(dModel));
+    const dV = xs.map(()=>new Float32Array(dModel));
+    for(let h=0; h<nHeads; h++){
+      const off = h*dHead;
+      for(let t=0;t<T;t++){
+        const entry = attnCache[h*T + t];
+        const probs = entry.probs;
+        const dOutSlice = new Float32Array(dHead);
+        for(let d=0;d<dHead;d++) dOutSlice[d]=dConcat[t][off+d];
+        const dProbs = new Float32Array(t+1);
+        for(let s=0;s<=t;s++){
+          let acc=0;
+          for(let d=0;d<dHead;d++) acc += dOutSlice[d]*V[s][off+d];
+          dProbs[s]=acc;
+          for(let d=0;d<dHead;d++) dV[s][off+d]+=probs[s]*dOutSlice[d];
+        }
+        let dot=0;
+        for(let s=0;s<=t;s++) dot+=probs[s]*dProbs[s];
+        const dScores = new Float32Array(t+1);
+        for(let s=0;s<=t;s++) dScores[s]=probs[s]*(dProbs[s]-dot);
+        for(let s=0;s<=t;s++){
+          const g = dScores[s]*scale;
+          for(let d=0;d<dHead;d++){
+            dQ[t][off+d]+=g*K[s][off+d];
+            dK[s][off+d]+=g*Q[t][off+d];
+          }
+        }
+      }
+    }
+    const dxs = xs.map(()=>new Float32Array(dModel));
+    for(let t=0;t<T;t++){
+      const dxQ = this.Wq.backward(xs[t], dQ[t]);
+      const dxK = this.Wk.backward(xs[t], dK[t]);
+      const dxV = this.Wv.backward(xs[t], dV[t]);
+      for(let i=0;i<dModel;i++) dxs[t][i]=dxQ[i]+dxK[i]+dxV[i];
+    }
+    return dxs;
+  }
+  zeroGrad(){ this.Wq.zeroGrad(); this.Wk.zeroGrad(); this.Wv.zeroGrad(); this.Wo.zeroGrad(); }
+  step(lr,clip){ this.Wq.step(lr,clip); this.Wk.step(lr,clip); this.Wv.step(lr,clip); this.Wo.step(lr,clip); }
+  serialize(){ return {Wq:this.Wq.serialize(),Wk:this.Wk.serialize(),Wv:this.Wv.serialize(),Wo:this.Wo.serialize()}; }
+  load(o){ this.Wq.load(o.Wq); this.Wk.load(o.Wk); this.Wv.load(o.Wv); this.Wo.load(o.Wo); }
+}
+
+// Position-wise feed-forward: Dense -> GELU -> Dense
+class FeedForward{
+  constructor(dModel, dHidden){
+    this.fc1 = new Dense(dModel, dHidden);
+    this.fc2 = new Dense(dHidden, dModel);
+  }
+  forward(x){
+    const h1 = this.fc1.forward(x);
+    const act = new Float32Array(h1.length);
+    for(let i=0;i<h1.length;i++) act[i]=gelu(h1[i]);
+    const y = this.fc2.forward(act);
+    return { y, cache:{ x, h1, act } };
+  }
+  backward(cache, dY){
+    const { x, h1, act } = cache;
+    const dAct = this.fc2.backward(act, dY);
+    const dH1 = new Float32Array(h1.length);
+    for(let i=0;i<h1.length;i++) dH1[i]=dAct[i]*geluGrad(h1[i]);
+    const dX = this.fc1.backward(x, dH1);
+    return dX;
+  }
+  zeroGrad(){ this.fc1.zeroGrad(); this.fc2.zeroGrad(); }
+  step(lr,clip){ this.fc1.step(lr,clip); this.fc2.step(lr,clip); }
+  serialize(){ return {fc1:this.fc1.serialize(), fc2:this.fc2.serialize()}; }
+  load(o){ this.fc1.load(o.fc1); this.fc2.load(o.fc2); }
+}
+
+// One transformer block (pre-norm): LN->Attn->residual, LN->FF->residual
+class TransformerBlock{
+  constructor(dModel, nHeads, dHidden){
+    this.ln1 = new LayerNorm(dModel);
+    this.attn = new CausalSelfAttention(dModel, nHeads);
+    this.ln2 = new LayerNorm(dModel);
+    this.ff = new FeedForward(dModel, dHidden);
+  }
+  forward(xs){
+    const T = xs.length;
+    const ln1Out = []; const ln1Cache=[];
+    for(let t=0;t<T;t++){ const {y,cache}=this.ln1.forward(xs[t]); ln1Out.push(y); ln1Cache.push(cache); }
+    const {ys:attnOut, cache:attnCache} = this.attn.forward(ln1Out);
+    const res1 = xs.map((x,t)=>{ const r=new Float32Array(x.length); for(let i=0;i<x.length;i++) r[i]=x[i]+attnOut[t][i]; return r; });
+    const ln2Out=[]; const ln2Cache=[];
+    for(let t=0;t<T;t++){ const {y,cache}=this.ln2.forward(res1[t]); ln2Out.push(y); ln2Cache.push(cache); }
+    const ffOut=[]; const ffCache=[];
+    for(let t=0;t<T;t++){ const {y,cache}=this.ff.forward(ln2Out[t]); ffOut.push(y); ffCache.push(cache); }
+    const res2 = res1.map((r,t)=>{ const o=new Float32Array(r.length); for(let i=0;i<r.length;i++) o[i]=r[i]+ffOut[t][i]; return o; });
+    return { ys: res2, cache:{ ln1Cache, attnCache, res1, ln2Cache, ffCache, T } };
+  }
+  backward(cache, dYs){
+    const { ln1Cache, attnCache, res1, ln2Cache, ffCache, T } = cache;
+    const dRes1FromSkip = dYs;
+    const dFfOut = dYs;
+    const dLn2Out = [];
+    for(let t=0;t<T;t++) dLn2Out.push(this.ff.backward(ffCache[t], dFfOut[t]));
+    const dRes1FromFf = [];
+    for(let t=0;t<T;t++) dRes1FromFf.push(this.ln2.backward(ln2Cache[t], dLn2Out[t]));
+    const dRes1 = res1.map((_,t)=>{
+      const d = new Float32Array(res1[t].length);
+      for(let i=0;i<d.length;i++) d[i]=dRes1FromSkip[t][i]+dRes1FromFf[t][i];
+      return d;
+    });
+    const dAttnOut = dRes1;
+    const dXsFromSkip = dRes1;
+    const dLn1Out = this.attn.backward(attnCache, dAttnOut);
+    const dXsFromAttn = [];
+    for(let t=0;t<T;t++) dXsFromAttn.push(this.ln1.backward(ln1Cache[t], dLn1Out[t]));
+    const dXs = dXsFromSkip.map((d,t)=>{
+      const o = new Float32Array(d.length);
+      for(let i=0;i<d.length;i++) o[i]=d[i]+dXsFromAttn[t][i];
+      return o;
+    });
+    return dXs;
+  }
+  zeroGrad(){ this.ln1.zeroGrad(); this.attn.zeroGrad(); this.ln2.zeroGrad(); this.ff.zeroGrad(); }
+  step(lr,clip){ this.ln1.step(lr,clip); this.attn.step(lr,clip); this.ln2.step(lr,clip); this.ff.step(lr,clip); }
+  serialize(){ return {ln1:this.ln1.serialize(), attn:this.attn.serialize(), ln2:this.ln2.serialize(), ff:this.ff.serialize()}; }
+  load(o){ this.ln1.load(o.ln1); this.attn.load(o.attn); this.ln2.load(o.ln2); this.ff.load(o.ff); }
+}
+
+// ---------- Full model: token+pos embeddings -> N transformer blocks -> LN -> output proj ----------
+class TinyTransformer{
+  constructor(vocabSize, dModel, nHeads, nLayers, dHidden, maxSeqLen){
+    this.vocabSize=vocabSize; this.dModel=dModel; this.nHeads=nHeads;
+    this.nLayers=nLayers; this.dHidden=dHidden; this.maxSeqLen=maxSeqLen;
+    this.tokEmbed = randInit(vocabSize*dModel, Math.sqrt(1/dModel));
+    this.posEmbed = randInit(maxSeqLen*dModel, Math.sqrt(1/dModel));
+    this.gTokEmbed = zeros(vocabSize*dModel); this.gPosEmbed = zeros(maxSeqLen*dModel);
+    this.mTok=zeros(vocabSize*dModel); this.vTok=zeros(vocabSize*dModel); this.tokAdamT=0;
+    this.mPos=zeros(maxSeqLen*dModel); this.vPos=zeros(maxSeqLen*dModel); this.posAdamT=0;
+    this.blocks = [];
+    for(let l=0;l<nLayers;l++) this.blocks.push(new TransformerBlock(dModel, nHeads, dHidden));
+    this.lnFinal = new LayerNorm(dModel);
+    this.outProj = new Dense(dModel, vocabSize);
+    this.paramCount = this.countParams();
+  }
+  countParams(){
+    let n = this.tokEmbed.length + this.posEmbed.length;
+    for(const b of this.blocks){
+      n += b.ln1.gamma.length*2 + b.ln2.gamma.length*2;
+      n += b.attn.Wq.W.length+b.attn.Wq.b.length; n += b.attn.Wk.W.length+b.attn.Wk.b.length;
+      n += b.attn.Wv.W.length+b.attn.Wv.b.length; n += b.attn.Wo.W.length+b.attn.Wo.b.length;
+      n += b.ff.fc1.W.length+b.ff.fc1.b.length; n += b.ff.fc2.W.length+b.ff.fc2.b.length;
+    }
+    n += this.lnFinal.gamma.length*2;
+    n += this.outProj.W.length+this.outProj.b.length;
+    return n;
+  }
+  embedSeq(idxSeq){
+    const T = idxSeq.length, dModel=this.dModel;
+    const xs = [];
+    for(let t=0;t<T;t++){
+      const x = new Float32Array(dModel);
+      const tb = idxSeq[t]*dModel, pb = t*dModel;
+      for(let i=0;i<dModel;i++) x[i]=this.tokEmbed[tb+i]+this.posEmbed[pb+i];
+      xs.push(x);
+    }
+    return xs;
+  }
+  softmax(logits){
+    const n=logits.length; let max=-Infinity;
+    for(let i=0;i<n;i++) if(logits[i]>max) max=logits[i];
+    const exps=new Float32Array(n); let sum=0;
+    for(let i=0;i<n;i++){ const e=Math.exp(logits[i]-max); exps[i]=e; sum+=e; }
+    for(let i=0;i<n;i++) exps[i]/=sum;
+    return exps;
+  }
+  forwardSeq(idxSeq){
+    const xs0 = this.embedSeq(idxSeq);
+    let xs = xs0;
+    const blockCaches = [];
+    for(const b of this.blocks){
+      const {ys, cache} = b.forward(xs);
+      blockCaches.push(cache);
+      xs = ys;
+    }
+    const T = idxSeq.length;
+    const lnCache=[]; const lnOut=[];
+    for(let t=0;t<T;t++){ const {y,cache}=this.lnFinal.forward(xs[t]); lnOut.push(y); lnCache.push(cache); }
+    const probsSeq = lnOut.map(y=>this.softmax(this.outProj.forward(y)));
+    return { probsSeq, cache:{ idxSeq, xs0, blockCaches, lnOut, lnCache, T } };
+  }
+  trainStep(idxSeq, targetSeq, lr){
+    for(const b of this.blocks) b.zeroGrad();
+    this.lnFinal.zeroGrad();
+    this.outProj.zeroGrad();
+    this.gTokEmbed.fill(0); this.gPosEmbed.fill(0);
+
+    const { probsSeq, cache } = this.forwardSeq(idxSeq);
+    const { blockCaches, lnOut, lnCache, T } = cache;
+    let loss=0;
+    const dLnOut = [];
+    for(let t=0;t<T;t++){
+      const probs = probsSeq[t];
+      const target = targetSeq[t];
+      loss += -Math.log(Math.max(probs[target],1e-9));
+      const dLogits = probs.slice();
+      dLogits[target]-=1;
+      const dY = this.outProj.backward(lnOut[t], dLogits);
+      dLnOut.push(dY);
+    }
+    let dXs = [];
+    for(let t=0;t<T;t++) dXs.push(this.lnFinal.backward(lnCache[t], dLnOut[t]));
+    for(let l=this.blocks.length-1;l>=0;l--){
+      dXs = this.blocks[l].backward(blockCaches[l], dXs);
+    }
+    for(let t=0;t<T;t++){
+      const tb = idxSeq[t]*this.dModel, pb = t*this.dModel;
+      for(let i=0;i<this.dModel;i++){
+        this.gTokEmbed[tb+i]+=dXs[t][i];
+        this.gPosEmbed[pb+i]+=dXs[t][i];
+      }
+    }
+
+    const clip=1.0;
+    for(const b of this.blocks) b.step(lr,clip);
+    this.lnFinal.step(lr,clip);
+    this.outProj.step(lr,clip);
+    this._adamUpdateEmbed(this.tokEmbed, this.gTokEmbed, this.mTok, this.vTok, lr, clip, 'tokAdamT');
+    this._adamUpdateEmbed(this.posEmbed, this.gPosEmbed, this.mPos, this.vPos, lr, clip, 'posAdamT');
+    return loss/T;
+  }
+  // Accumulate gradients from several independent (seq,target) pairs, then take
+  // ONE Adam step over the averaged gradient. Same total forward/backward compute
+  // as calling trainStep per-sequence, but far fewer Adam updates (which touch
+  // every one of the ~12M params each time), and the averaged gradient is less
+  // noisy — in practice this often lets you use a higher lr and reach a given
+  // loss in fewer effective steps, which is the main lever available without a
+  // full engine rewrite (this JS is scalar, not a real batched-matrix backend).
+  trainBatch(seqBatch, targetBatch, lr){
+    for(const b of this.blocks) b.zeroGrad();
+    this.lnFinal.zeroGrad();
+    this.outProj.zeroGrad();
+    this.gTokEmbed.fill(0); this.gPosEmbed.fill(0);
+
+    let totalLoss = 0, totalT = 0;
+    const B = seqBatch.length;
+    for(let bIdx=0; bIdx<B; bIdx++){
+      const idxSeq = seqBatch[bIdx], targetSeq = targetBatch[bIdx];
+      const { probsSeq, cache } = this.forwardSeq(idxSeq);
+      const { blockCaches, lnOut, lnCache, T } = cache;
+      const dLnOut = [];
+      for(let t=0;t<T;t++){
+        const probs = probsSeq[t];
+        const target = targetSeq[t];
+        totalLoss += -Math.log(Math.max(probs[target],1e-9));
+        const dLogits = probs.slice();
+        dLogits[target]-=1;
+        const dY = this.outProj.backward(lnOut[t], dLogits);
+        dLnOut.push(dY);
+      }
+      let dXs = [];
+      for(let t=0;t<T;t++) dXs.push(this.lnFinal.backward(lnCache[t], dLnOut[t]));
+      for(let l=this.blocks.length-1;l>=0;l--){
+        dXs = this.blocks[l].backward(blockCaches[l], dXs);
+      }
+      for(let t=0;t<T;t++){
+        const tb = idxSeq[t]*this.dModel, pb = t*this.dModel;
+        for(let i=0;i<this.dModel;i++){
+          this.gTokEmbed[tb+i]+=dXs[t][i];
+          this.gPosEmbed[pb+i]+=dXs[t][i];
+        }
+      }
+      totalT += T;
+    }
+    // Average accumulated gradients over the batch before stepping, so lr keeps
+    // roughly the same meaning regardless of batch size.
+    const scale = 1/B;
+    const scaleGrad = (arr)=>{ for(let i=0;i<arr.length;i++) arr[i]*=scale; };
+    for(const b of this.blocks){
+      scaleGrad(b.attn.Wq.gW); scaleGrad(b.attn.Wq.gb);
+      scaleGrad(b.attn.Wk.gW); scaleGrad(b.attn.Wk.gb);
+      scaleGrad(b.attn.Wv.gW); scaleGrad(b.attn.Wv.gb);
+      scaleGrad(b.attn.Wo.gW); scaleGrad(b.attn.Wo.gb);
+      scaleGrad(b.ff.fc1.gW); scaleGrad(b.ff.fc1.gb);
+      scaleGrad(b.ff.fc2.gW); scaleGrad(b.ff.fc2.gb);
+      scaleGrad(b.ln1.gGamma); scaleGrad(b.ln1.gBeta);
+      scaleGrad(b.ln2.gGamma); scaleGrad(b.ln2.gBeta);
+    }
+    scaleGrad(this.lnFinal.gGamma); scaleGrad(this.lnFinal.gBeta);
+    scaleGrad(this.outProj.gW); scaleGrad(this.outProj.gb);
+    scaleGrad(this.gTokEmbed); scaleGrad(this.gPosEmbed);
+
+    const clip=1.0;
+    for(const b of this.blocks) b.step(lr,clip);
+    this.lnFinal.step(lr,clip);
+    this.outProj.step(lr,clip);
+    this._adamUpdateEmbed(this.tokEmbed, this.gTokEmbed, this.mTok, this.vTok, lr, clip, 'tokAdamT');
+    this._adamUpdateEmbed(this.posEmbed, this.gPosEmbed, this.mPos, this.vPos, lr, clip, 'posAdamT');
+    return totalLoss/totalT;
+  }
+  _adamUpdateEmbed(W, g, m, v, lr, clip, tKey){
+    const b1=0.9,b2=0.999,eps=1e-8;
+    this[tKey]++;
+    const t=this[tKey];
+    const bc1=1-Math.pow(b1,t), bc2=1-Math.pow(b2,t);
+    for(let i=0;i<W.length;i++){
+      let gi=g[i]; if(gi>clip)gi=clip; if(gi<-clip)gi=-clip;
+      m[i]=b1*m[i]+(1-b1)*gi;
+      v[i]=b2*v[i]+(1-b2)*gi*gi;
+      W[i]-=lr*(m[i]/bc1)/(Math.sqrt(v[i]/bc2)+eps);
+    }
+  }
+  // Autoregressive generation. seedIdx is an array of token indices.
+  generate(seedIdx, length, temp){
+    let cur = seedIdx.slice();
+    const out = [];
+    for(let step=0; step<length; step++){
+      const windowed = cur.length>this.maxSeqLen ? cur.slice(cur.length-this.maxSeqLen) : cur;
+      const { probsSeq } = this.forwardSeq(windowed);
+      const lastProbs = probsSeq[probsSeq.length-1];
+      const scaled = new Float32Array(lastProbs.length);
+      let sum=0;
+      for(let i=0;i<lastProbs.length;i++){ const e=Math.pow(lastProbs[i], 1/Math.max(temp,1e-4)); scaled[i]=e; sum+=e; }
+      for(let i=0;i<scaled.length;i++) scaled[i]/=sum;
+      const idx = sampleFromProbs(scaled);
+      out.push(idx);
+      cur.push(idx);
+    }
+    return out;
+  }
+  serialize(){
+    return {
+      vocabSize:this.vocabSize, dModel:this.dModel, nHeads:this.nHeads, nLayers:this.nLayers,
+      dHidden:this.dHidden, maxSeqLen:this.maxSeqLen,
+      tokEmbed:Array.from(this.tokEmbed), posEmbed:Array.from(this.posEmbed),
+      mTok:Array.from(this.mTok), vTok:Array.from(this.vTok), tokAdamT:this.tokAdamT,
+      mPos:Array.from(this.mPos), vPos:Array.from(this.vPos), posAdamT:this.posAdamT,
+      blocks: this.blocks.map(b=>b.serialize()),
+      lnFinal: this.lnFinal.serialize(),
+      outProj: this.outProj.serialize()
+    };
+  }
+  static load(o){
+    const m = new TinyTransformer(o.vocabSize, o.dModel, o.nHeads, o.nLayers, o.dHidden, o.maxSeqLen);
+    m.tokEmbed=Float32Array.from(o.tokEmbed); m.posEmbed=Float32Array.from(o.posEmbed);
+    if(o.mTok){ m.mTok=Float32Array.from(o.mTok); m.vTok=Float32Array.from(o.vTok); m.tokAdamT=o.tokAdamT||0; }
+    if(o.mPos){ m.mPos=Float32Array.from(o.mPos); m.vPos=Float32Array.from(o.vPos); m.posAdamT=o.posAdamT||0; }
+    o.blocks.forEach((bo,i)=>m.blocks[i].load(bo));
+    m.lnFinal.load(o.lnFinal);
+    m.outProj.load(o.outProj);
+    return m;
+  }
+  // Preference nudge: reinforce chosen sequence's char probs, discourage rejected's, small lr
+  preferenceStep(chosenIdx, rejectedIdx, lr){
+    const win = this.maxSeqLen;
+    const chosenClipped = chosenIdx.length>win+1 ? chosenIdx.slice(chosenIdx.length-(win+1)) : chosenIdx;
+    const rejectedClipped = rejectedIdx.length>win+1 ? rejectedIdx.slice(rejectedIdx.length-(win+1)) : rejectedIdx;
+    if(chosenClipped.length>1) this.trainStep(chosenClipped.slice(0,-1), chosenClipped.slice(1), lr);
+    if(rejectedClipped.length>1) this.trainStep(rejectedClipped.slice(0,-1), rejectedClipped.slice(1), -lr*0.5);
+  }
+}
+
+function sampleFromProbs(probs){
+  const r = Math.random();
+  let acc=0;
+  for(let i=0;i<probs.length;i++){ acc+=probs[i]; if(r<=acc) return i; }
+  return probs.length-1;
+}
+
+// ---------- Worker message dispatcher ----------
+// Everything above this line is pure computation with no DOM access, so it
+// can run verbatim inside a Worker. This dispatcher only exists when
+// executing inside a Worker context.
+if(typeof self !== 'undefined' && typeof window === 'undefined'){
+  let workerModel = null;
+  let workerCorpus = null; // cached encoded corpus, set via 'setCorpus'
+  self.onmessage = function(e){
+    const {id, cmd, args} = e.data;
+    try{
+      let result;
+      switch(cmd){
+        case 'build': {
+          workerModel = new TinyTransformer(args.vocabSize, args.dModel, args.nHeads, args.nLayers, args.dHidden, args.seqLen);
+          result = { paramCount: workerModel.paramCount };
+          break;
+        }
+        case 'load': {
+          workerModel = TinyTransformer.load(args.model);
+          result = { paramCount: workerModel.paramCount };
+          break;
+        }
+        case 'setCorpus': {
+          // Caches the encoded corpus INSIDE the worker so trainSteps doesn't need
+          // to receive (structured-clone) a multi-million-element array on every
+          // single call. Call this once after building/loading the model or after
+          // the corpus text changes; trainSteps will reuse it when idxAll is omitted.
+          workerCorpus = args.idxAll;
+          result = { length: workerCorpus.length };
+          break;
+        }
+        case 'trainSteps': {
+          // Runs a whole chunk of steps inside the worker so the main thread
+          // isn't round-tripping a message per step. idxAll is the full encoded
+          // corpus. If omitted, reuses the corpus cached via 'setCorpus' — avoids
+          // re-cloning a multi-million-character array into the worker every batch,
+          // which was previously eating most of the wall-clock time on large corpora.
+          // microBatch (default 1, backward-compatible) groups this many random
+          // windows into one gradient-accumulated Adam update via trainBatch —
+          // same total forward/backward work, but fewer (and less noisy) weight
+          // updates, which is the real cost driver at higher param counts.
+          const { idxAll: idxAllArg, seqLen, lr, n, microBatch } = args;
+          const idxAll = idxAllArg || workerCorpus;
+          if(!idxAll) throw new Error('No corpus available in worker — call setCorpus first.');
+          const mb = Math.max(1, microBatch|0 || 1);
+          let totalLoss = 0, lastLoss = 0, stepsDone = 0;
+          const maxStart = idxAll.length - seqLen - 1;
+          for(let i=0;i<n;i++){
+            if(mb===1){
+              const start = Math.floor(Math.random()*maxStart);
+              const seq = idxAll.slice(start, start+seqLen);
+              const target = idxAll.slice(start+1, start+seqLen+1);
+              lastLoss = workerModel.trainStep(seq, target, lr);
+            } else {
+              const seqBatch=[], targetBatch=[];
+              for(let k=0;k<mb;k++){
+                const start = Math.floor(Math.random()*maxStart);
+                seqBatch.push(idxAll.slice(start, start+seqLen));
+                targetBatch.push(idxAll.slice(start+1, start+seqLen+1));
+              }
+              lastLoss = workerModel.trainBatch(seqBatch, targetBatch, lr);
+            }
+            totalLoss += lastLoss;
+            stepsDone++;
+          }
+          result = { avgLoss: totalLoss/stepsDone, lastLoss, steps:stepsDone };
+          break;
+        }
+        case 'generate': {
+          const { seedIdx, length, temp } = args;
+          const outIdx = workerModel.generate(seedIdx, length, temp);
+          result = { outIdx };
+          break;
+        }
+        case 'preferenceStep': {
+          const { chosenIdx, rejectedIdx, lr } = args;
+          workerModel.preferenceStep(chosenIdx, rejectedIdx, lr);
+          result = {};
+          break;
+        }
+        case 'serialize': {
+          result = { model: workerModel.serialize() };
+          break;
+        }
+        default:
+          throw new Error('Unknown worker command: ' + cmd);
+      }
+      self.postMessage({ id, ok:true, result });
+    } catch(err){
+      self.postMessage({ id, ok:false, error: String(err && err.message || err) });
+    }
+  };
+}
+
+</script>
+
+<script>
+// ---------- Training Worker ----------
+// The actual TinyTransformer model runs inside a Web Worker, built from the
+// <script type="text/plain" id="worker-src"> block above via a Blob URL.
+// This keeps the whole app a single HTML file while moving all the
+// matmul/attention-heavy work off the main thread, so the page stays
+// responsive while a step is crunching — this does NOT make training itself
+// faster, it just stops the UI from freezing while it runs.
+const workerSrc = document.getElementById('worker-src').textContent;
+const workerBlob = new Blob([workerSrc], {type:'application/javascript'});
+const trainWorker = new Worker(URL.createObjectURL(workerBlob));
+
+let _rpcId = 0;
+const _pendingRpc = new Map();
+trainWorker.onmessage = (e)=>{
+  const {id, ok, result, error} = e.data;
+  const p = _pendingRpc.get(id);
+  if(!p) return;
+  _pendingRpc.delete(id);
+  if(ok) p.resolve(result); else p.reject(new Error(error));
+};
+trainWorker.onerror = (e)=>{
+  console.error('Training worker error:', e.message, e);
+};
+function workerCall(cmd, args){
+  return new Promise((resolve, reject)=>{
+    const id = ++_rpcId;
+    _pendingRpc.set(id, {resolve, reject});
+    trainWorker.postMessage({id, cmd, args});
+  });
+}
+
+// ---------- App state ----------
+// `model` no longer holds a live TinyTransformer instance — the real model
+// lives inside the worker. This just tracks whether one has been built/loaded
+// yet, plus the param count for display, so existing `if(!model)` checks work.
+let model=null; // { paramCount } | null
+let vocab=[]; // idx -> char
+let charToIdx={};
+let corpusText="";
+let trainStepCount=0;
+let autoTraining=false;
+let prefCount=0;
+let lastAB=null; // {aIdx, bIdx, prompt}
+let builtSeqLen=48; // the maxSeqLen the current model was built with — generation/preference clip to this
+
+function buildVocab(text){
+  const set = new Set(text.split(''));
+  vocab = Array.from(set).sort();
+  charToIdx = {};
+  vocab.forEach((c,i)=>charToIdx[c]=i);
+}
+function encode(text){
+  return Array.from(text).filter(c=>charToIdx.hasOwnProperty(c)).map(c=>charToIdx[c]);
+}
+function decode(idxArr){
+  return idxArr.map(i=>vocab[i]).join('');
+}
+
+// Encoding a large corpus (Array.from + filter + map over every character) and then
+// structured-cloning the resulting array into the Worker is expensive — on a
+// multi-million-character corpus this alone can take a large chunk of a second.
+// Doing it on EVERY training batch (as opposed to once) was silently eating most
+// of the wall-clock time in a run and starving actual training compute.
+// Cache the encoded corpus and only rebuild it when corpusText/vocab actually change.
+let _cachedIdxAll = null;
+let _cachedIdxAllFor = null; // corpusText the cache was built from
+function getEncodedCorpus(){
+  if(_cachedIdxAll === null || _cachedIdxAllFor !== corpusText){
+    _cachedIdxAll = encode(corpusText);
+    _cachedIdxAllFor = corpusText;
+  }
+  return _cachedIdxAll;
+}
+// Pushes the encoded corpus into the worker's own cache (workerCorpus) if it hasn't
+// been sent yet for the current corpusText. After this, trainSteps calls can omit
+// idxAll entirely and the worker reuses its cached copy — avoiding a fresh multi-
+// million-element structured-clone on every single training batch.
+let _workerCorpusSyncedFor = null;
+async function syncWorkerCorpus(){
+  const idxAll = getEncodedCorpus();
+  if(_workerCorpusSyncedFor !== corpusText){
+    await workerCall('setCorpus', { idxAll });
+    _workerCorpusSyncedFor = corpusText;
+  }
+  return idxAll;
+}
+
+// ---------- IndexedDB ----------
+const DB_NAME='tinytransformer-db', STORE='saves', CHAT_STORE='chats';
+let _dbPromise = null;
+function openDB(){
+  if(_dbPromise) return _dbPromise;
+  _dbPromise = new Promise((resolve,reject)=>{
+    if(typeof indexedDB === 'undefined' || !indexedDB){
+      reject(new Error('IndexedDB is not available in this browser context (it may be blocked by private-browsing mode, browser settings, or by previewing this file inside a sandboxed frame instead of opening it directly as its own page/tab).'));
+      return;
+    }
+    let req;
+    try{
+      req = indexedDB.open(DB_NAME,2);
+    } catch(err){
+      reject(err);
+      return;
+    }
+    req.onupgradeneeded = (e)=>{
+      const db = req.result;
+      if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath:'name'});
+      if(!db.objectStoreNames.contains(CHAT_STORE)) db.createObjectStore(CHAT_STORE, {keyPath:'id'});
+    };
+    req.onsuccess = ()=>resolve(req.result);
+    req.onerror = ()=>{ _dbPromise = null; reject(req.error || new Error('Failed to open the local database.')); };
+    req.onblocked = ()=>{ _dbPromise = null; reject(new Error('Database open was blocked (another tab with this page may be open with an older version).')); };
+  });
+  return _dbPromise;
+}
+async function dbSave(name, data){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(STORE,'readwrite');
+    tx.objectStore(STORE).put({name, data, ts:Date.now()});
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error);
+  });
+}
+async function dbLoad(name){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(STORE,'readonly');
+    const req = tx.objectStore(STORE).get(name);
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function dbList(){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(STORE,'readonly');
+    const req = tx.objectStore(STORE).getAllKeys();
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function dbDelete(name){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(STORE,'readwrite');
+    tx.objectStore(STORE).delete(name);
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error);
+  });
+}
+
+// ---------- Chat persistence (separate store from model saves) ----------
+async function dbSaveChat(chat){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(CHAT_STORE,'readwrite');
+    tx.objectStore(CHAT_STORE).put(chat);
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error);
+  });
+}
+async function dbListChats(){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(CHAT_STORE,'readonly');
+    const req = tx.objectStore(CHAT_STORE).getAll();
+    req.onsuccess=()=>resolve(req.result.sort((a,b)=>b.ts-a.ts));
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function dbDeleteChat(id){
+  const db = await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(CHAT_STORE,'readwrite');
+    tx.objectStore(CHAT_STORE).delete(id);
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error);
+  });
+}
+
+// ---------- UI wiring ----------
+const $=id=>document.getElementById(id);
+
+
+$('corpus').addEventListener('input', ()=>{
+  $('corpusStat').textContent = $('corpus').value.length + ' characters';
+});
+
+$('loadSample').addEventListener('click', ()=>{
+  $('corpus').value = SAMPLE_TEXT;
+  $('corpusStat').textContent = SAMPLE_TEXT.length + ' characters';
+});
+
+// Pull real rows from HuggingFaceFW/fineweb via the public datasets-server API
+// (the same backend that powers the dataset viewer iframe on huggingface.co).
+// Each row is a JSON object with a "text" field holding a scraped web page.
+$('loadFineweb').addEventListener('click', async ()=>{
+  const btn = $('loadFineweb');
+  const statusEl = $('finewebStatus');
+  const rowsWanted = Math.max(1, Math.min(100, parseInt($('finewebRows').value) || 20));
+  const PAGE_SIZE = 100; // datasets-server max length per request
+  btn.disabled = true;
+  statusEl.style.display = 'inline-block';
+  statusEl.className = 'badge';
+  statusEl.textContent = 'fetching…';
+
+  try{
+    let collected = [];
+    let offset = 0;
+    while(collected.length < rowsWanted){
+      const length = Math.min(PAGE_SIZE, rowsWanted - collected.length);
+      const url = `https://datasets-server.huggingface.co/rows?dataset=HuggingFaceFW%2Ffineweb&config=default&split=train&offset=${offset}&length=${length}`;
+      const res = await fetch(url);
+      if(!res.ok){
+        throw new Error(`HTTP ${res.status} from datasets-server`);
+      }
+      const data = await res.json();
+      const rows = (data.rows || []).map(r => r.row && r.row.text).filter(Boolean);
+      if(rows.length === 0) break; // ran out of rows
+      collected = collected.concat(rows);
+      offset += length;
+      statusEl.textContent = `fetched ${collected.length}/${rowsWanted} rows…`;
+    }
+
+    if(collected.length === 0){
+      throw new Error('No rows returned — the dataset/config/split names may have changed.');
+    }
+
+    const newText = collected.join('\n\n');
+    const existing = $('corpus').value;
+    $('corpus').value = existing ? (existing + '\n\n' + newText) : newText;
+    $('corpusStat').textContent = $('corpus').value.length + ' characters';
+
+    statusEl.className = 'badge ok';
+    statusEl.textContent = `loaded ${collected.length} FineWeb rows (${newText.length.toLocaleString()} chars)`;
+  } catch(err){
+    console.error('FineWeb fetch failed:', err);
+    statusEl.className = 'badge warn';
+    statusEl.textContent = 'fetch failed — see console';
+    alert('Could not load FineWeb text: ' + (err.message || err) +
+      '\n\nThis needs network access to huggingface.co. If you\'re opening this file from a sandboxed preview or offline environment, try opening it directly in a normal browser tab, or use "Load sample text" / paste your own corpus instead.');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Pull real rows from roneneldan/TinyStories via the same datasets-server API.
+// Each row has a "text" field with a short, simple children's story — much
+// easier for a ~1-2M param model to actually learn the shape of than raw web text.
+$('loadTinystories').addEventListener('click', async ()=>{
+  const btn = $('loadTinystories');
+  const statusEl = $('tinystoriesStatus');
+  const rowsWanted = Math.max(1, Math.min(200, parseInt($('tinystoriesRows').value) || 60));
+  const PAGE_SIZE = 100; // datasets-server max length per request
+  btn.disabled = true;
+  statusEl.style.display = 'inline-block';
+  statusEl.className = 'badge';
+  statusEl.textContent = 'fetching…';
+
+  try{
+    let collected = [];
+    let offset = 0;
+    while(collected.length < rowsWanted){
+      const length = Math.min(PAGE_SIZE, rowsWanted - collected.length);
+      const url = `https://datasets-server.huggingface.co/rows?dataset=roneneldan%2FTinyStories&config=default&split=train&offset=${offset}&length=${length}`;
+      const res = await fetch(url);
+      if(!res.ok){
+        throw new Error(`HTTP ${res.status} from datasets-server`);
+      }
+      const data = await res.json();
+      const rows = (data.rows || []).map(r => r.row && r.row.text).filter(Boolean);
+      if(rows.length === 0) break; // ran out of rows
+      collected = collected.concat(rows);
+      offset += length;
+      statusEl.textContent = `fetched ${collected.length}/${rowsWanted} stories…`;
+    }
+
+    if(collected.length === 0){
+      throw new Error('No rows returned — the dataset/config/split names may have changed.');
+    }
+
+    const newText = collected.join('\n\n');
+    const existing = $('corpus').value;
+    $('corpus').value = existing ? (existing + '\n\n' + newText) : newText;
+    $('corpusStat').textContent = $('corpus').value.length + ' characters';
+
+    statusEl.className = 'badge ok';
+    statusEl.textContent = `loaded ${collected.length} TinyStories (${newText.length.toLocaleString()} chars)`;
+  } catch(err){
+    console.error('TinyStories fetch failed:', err);
+    statusEl.className = 'badge warn';
+    statusEl.textContent = 'fetch failed — see console';
+    alert('Could not load TinyStories text: ' + (err.message || err) +
+      '\n\nThis needs network access to huggingface.co. If you\'re opening this file from a sandboxed preview or offline environment, try opening it directly in a normal browser tab, or use "Load sample text" / paste your own corpus instead.');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('buildModel').addEventListener('click', async ()=>{
+  corpusText = $('corpus').value;
+  if(corpusText.length < 200){
+    alert('Paste in more text first — at least a few hundred characters, ideally a few thousand.');
+    return;
+  }
+  buildVocab(corpusText);
+  const dModel = parseInt($('dModel').value);
+  const nHeads = parseInt($('nHeads').value);
+  const nLayers = parseInt($('nLayers').value);
+  const dHidden = parseInt($('dHidden').value);
+  const seqLen = parseInt($('seqLen').value);
+  if(dModel % nHeads !== 0){
+    alert(`Model dim (${dModel}) must be evenly divisible by attention heads (${nHeads}). Try adjusting one of them — e.g. 64 dim / 4 heads = 16 per head.`);
+    return;
+  }
+  $('buildModel').disabled = true;
+  try{
+    const { paramCount } = await workerCall('build', { vocabSize:vocab.length, dModel, nHeads, nLayers, dHidden, seqLen });
+    model = { paramCount };
+    builtSeqLen = seqLen;
+    trainStepCount=0; prefCount=0; recentBatchLosses=[];
+    $('statParams').textContent = model.paramCount.toLocaleString();
+    $('statVocab').textContent = vocab.length;
+    $('statStep').textContent = '0';
+    $('statLoss').textContent = '—';
+    $('statPrefs').textContent = '0';
+    $('modelStatus').textContent = 'model built — untrained';
+    $('modelStatus').className = 'badge';
+    ['trainBatch','trainAuto','trainTimed','genAB','genFree'].forEach(id=>$(id).disabled=false);
+    $('trainTeacher').disabled = teacherApproved.length===0;
+    log('trainLog', `Built network: vocab=${vocab.length}, d_model=${dModel}, heads=${nHeads}, layers=${nLayers}, ff=${dHidden}, seqLen=${seqLen}, params=${model.paramCount.toLocaleString()}`);
+  } catch(err){
+    log('trainLog', `Build failed: ${err.message||err}`);
+    alert('Build failed: ' + (err.message||err));
+  } finally {
+    $('buildModel').disabled = false;
+  }
+});
+
+function log(elId, msg){
+  const el = $(elId);
+  const line = document.createElement('div');
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  el.prepend(line);
+}
+
+// ---------- Target-loss auto-stop ----------
+// Tracks the average loss of the last few completed training batches (not individual
+// steps, which are noisy) and, if enabled, signals training loops to stop once that
+// rolling average falls inside the user's chosen [min, max] range.
+let recentBatchLosses = [];
+function recordBatchLoss(avgLoss){
+  recentBatchLosses.push(avgLoss);
+  if(recentBatchLosses.length > 3) recentBatchLosses.shift();
+}
+function rollingLossAvg(){
+  if(recentBatchLosses.length === 0) return null;
+  return recentBatchLosses.reduce((a,b)=>a+b, 0) / recentBatchLosses.length;
+}
+// Returns true if auto-stop is enabled AND we have 3 samples AND their average is
+// within [min, max]. Also updates the little status badge next to the toggle.
+function shouldStopAtTargetLoss(){
+  const statusEl = $('targetLossStatus');
+  if(!$('targetLossEnabled').checked){
+    statusEl.style.display = 'none';
+    return false;
+  }
+  const min = parseFloat($('targetLossMin').value);
+  const max = parseFloat($('targetLossMax').value);
+  const avg = rollingLossAvg();
+  statusEl.style.display = 'inline-block';
+  if(avg === null || recentBatchLosses.length < 3){
+    statusEl.className = 'badge';
+    statusEl.textContent = `collecting samples… (${recentBatchLosses.length}/3)`;
+    return false;
+  }
+  const inRange = avg >= min && avg <= max;
+  statusEl.className = 'badge ' + (inRange ? 'ok' : '');
+  statusEl.textContent = `avg of last 3: ${avg.toFixed(3)}` + (inRange ? ' — target reached' : '');
+  return inRange;
+}
+
+async function runTrainSteps(n){
+  const seqLen = parseInt($('seqLen').value);
+  const lr = parseFloat($('lr').value);
+  const microBatch = Math.max(1, parseInt($('microBatch').value)||1);
+  await syncWorkerCorpus(); // pushes corpus to worker only if it changed since last sync
+  let totalLoss=0, done=0;
+  const chunk = 10; // steps per worker round-trip; smaller than the GRU's because
+                     // each transformer step costs more (attention is O(seqLen^2))
+  while(done < n){
+    const stepsNow = Math.min(chunk, n-done);
+    const { avgLoss, lastLoss, steps } = await workerCall('trainSteps', { seqLen, lr, n:stepsNow, microBatch });
+    totalLoss += avgLoss*steps;
+    trainStepCount += steps;
+    done += steps;
+    $('statStep').textContent = trainStepCount;
+    $('statLoss').textContent = lastLoss.toFixed(3);
+  }
+  $('statStep').textContent = trainStepCount;
+  $('statLoss').textContent = (totalLoss/n).toFixed(3);
+  $('modelStatus').textContent = 'trained · ' + trainStepCount + ' steps';
+  $('modelStatus').className = 'badge ok';
+  log('trainLog', `Ran ${n} steps. avg loss ${(totalLoss/n).toFixed(3)}`);
+  recordBatchLoss(totalLoss/n);
+}
+
+$('trainBatch').addEventListener('click', async ()=>{
+  const n = parseInt($('stepsPerClick').value);
+  $('trainBatch').disabled=true;
+  await runTrainSteps(n);
+  $('trainBatch').disabled=false;
+});
+
+$('trainAuto').addEventListener('click', async ()=>{
+  autoTraining = !autoTraining;
+  $('trainAuto').textContent = autoTraining ? 'Stop auto-train' : 'Auto-train (toggle)';
+  while(autoTraining){
+    await runTrainSteps(20);
+    if(shouldStopAtTargetLoss()){
+      autoTraining = false;
+      $('trainAuto').textContent = 'Auto-train (toggle)';
+      log('trainLog', `Auto-train stopped: rolling avg loss reached target range.`);
+      break;
+    }
+    await new Promise(r=>setTimeout(r,10));
+  }
+});
+
+let timedTraining = false;
+$('trainTimed').addEventListener('click', async ()=>{
+  if(timedTraining){
+    // acts as a stop button while running
+    timedTraining = false;
+    return;
+  }
+  const h = parseInt($('durH').value)||0;
+  const m = parseInt($('durM').value)||0;
+  const s = parseInt($('durS').value)||0;
+  const totalMs = ((h*3600)+(m*60)+s)*1000;
+  if(totalMs <= 0){
+    alert('Set a duration greater than zero (hours, minutes, and/or seconds).');
+    return;
+  }
+  timedTraining = true;
+  const startTime = Date.now();
+  const endTime = startTime + totalMs;
+  $('trainTimed').textContent = 'Stop timed run';
+  $('trainAuto').disabled = true;
+  $('trainBatch').disabled = true;
+  $('timedStatus').style.display = 'inline-block';
+  log('trainLog', `Started timed training run: ${h}h ${m}m ${s}s (${totalMs/1000}s total)`);
+
+  let stepsThisRun = 0;
+  const batchSize = 10; // steps per worker round-trip before checking clock/loss
+  await syncWorkerCorpus(); // pushes corpus to worker once, not on every iteration
+
+  while(timedTraining && Date.now() < endTime){
+    const seqLen = parseInt($('seqLen').value);
+    const lr = parseFloat($('lr').value);
+    const microBatch = Math.max(1, parseInt($('microBatch').value)||1);
+    const { avgLoss, steps } = await workerCall('trainSteps', { seqLen, lr, n:batchSize, microBatch });
+    trainStepCount += steps;
+    stepsThisRun += steps;
+    $('statStep').textContent = trainStepCount;
+    $('statLoss').textContent = avgLoss.toFixed(3);
+    recordBatchLoss(avgLoss);
+    const remainingMs = Math.max(0, endTime - Date.now());
+    const remMin = Math.floor(remainingMs/60000);
+    const remSec = Math.floor((remainingMs%60000)/1000);
+    $('timedStatus').textContent = `${remMin}m ${remSec}s left · ${stepsThisRun} steps this run`;
+    if(shouldStopAtTargetLoss()){
+      log('trainLog', `Timed run stopped early: rolling avg loss reached target range.`);
+      break;
+    }
+  }
+
+  timedTraining = false;
+  $('trainTimed').textContent = 'Train for set duration';
+  $('trainAuto').disabled = false;
+  $('trainBatch').disabled = false;
+  $('timedStatus').textContent = `Finished · ${stepsThisRun} steps in this run`;
+  $('modelStatus').textContent = 'trained · ' + trainStepCount + ' steps';
+  $('modelStatus').className = 'badge ok';
+  log('trainLog', `Timed run ended: ${stepsThisRun} steps completed, total loss last batch ${$('statLoss').textContent}`);
+});
+
+async function generateFromPrompt(prompt, length, temp){
+  let seedIdx = encode(prompt);
+  if(seedIdx.length===0) seedIdx = [pickRandomSeedChar()];
+  if(seedIdx.length > builtSeqLen) seedIdx = seedIdx.slice(seedIdx.length-builtSeqLen);
+  const { outIdx } = await workerCall('generate', { seedIdx, length, temp });
+  return prompt + decode(outIdx);
+}
+
+// When no prompt is given, seed from a character that actually starts a word/sentence
+// in the real corpus (after whitespace, at position 0, or after .!?) rather than a
+// uniformly random vocab character — a random vocab char can land mid-word, on a
+// digit, or on stray punctuation, which produces meaningless noise as a seed and
+// then gets fed straight into training.
+function pickRandomSeedChar(){
+  const text = corpusText;
+  const starts = [];
+  for(let i=0;i<text.length;i++){
+    if(i===0 || /\s/.test(text[i-1]) || '.!?'.includes(text[i-1])){
+      if(!/\s/.test(text[i])) starts.push(text[i]);
+    }
+  }
+  const pool = starts.length ? starts : Array.from(text);
+  const ch = pool[Math.floor(Math.random()*pool.length)];
+  return charToIdx.hasOwnProperty(ch) ? charToIdx[ch] : Math.floor(Math.random()*vocab.length);
+}
+
+async function runGenerateAB(){
+  const prompt = $('promptInput').value || '';
+  const temp = parseFloat($('temp').value);
+  const genLen = Math.max(20, Math.min(2000, parseInt($('abGenLen').value) || 120));
+  let seedIdx = encode(prompt).length ? encode(prompt) : [pickRandomSeedChar()];
+  if(seedIdx.length > builtSeqLen) seedIdx = seedIdx.slice(seedIdx.length-builtSeqLen);
+  const [{ outIdx: aOut }, { outIdx: bOut }] = await Promise.all([
+    workerCall('generate', { seedIdx, length:genLen, temp }),
+    workerCall('generate', { seedIdx, length:genLen, temp: Math.min(temp+0.3,1.8) })
+  ]);
+  // Only show what the model actually generated — the prompt is shown once, above, not repeated inside each option.
+  $('txtA').textContent = decode(aOut);
+  $('txtB').textContent = decode(bOut);
+  $('cardA').classList.remove('ai-pick','ai-reject');
+  $('cardB').classList.remove('ai-pick','ai-reject');
+  $('abPromptEcho').textContent = prompt ? `Prompt: "${prompt}"` : 'Prompt: (none — seeded from a real word-start character in your corpus)';
+  $('abPromptEcho').style.display = 'block';
+  lastAB = {aIdx:[...seedIdx,...aOut], bIdx:[...seedIdx,...bOut], prompt};
+  $('abWrap').style.display='grid';
+  $('abNoneWrap').style.display='block';
+
+  if($('aiTrainToggle').checked){
+    runAiJudge();
+  }
+}
+
+$('genAB').addEventListener('click', runGenerateAB);
+
+async function choosePref(winner){
+  if(!lastAB) return;
+  const lr = parseFloat($('lr').value) * 0.3; // gentler than base training
+  if(winner==='A') await workerCall('preferenceStep', { chosenIdx:lastAB.aIdx, rejectedIdx:lastAB.bIdx, lr });
+  else if(winner==='B') await workerCall('preferenceStep', { chosenIdx:lastAB.bIdx, rejectedIdx:lastAB.aIdx, lr });
+  prefCount++;
+  $('statPrefs').textContent = prefCount;
+  log('trainLog', `Preference recorded: ${winner}`);
+
+  if($('autoGenToggle').checked || $('aiTrainToggle').checked){
+    // Immediately generate the next pair on the same prompt instead of closing the panel.
+    runGenerateAB();
+  } else {
+    $('abWrap').style.display='none';
+    $('abNoneWrap').style.display='none';
+  }
+}
+$('cardA').addEventListener('click', ()=>choosePref('A'));
+$('cardB').addEventListener('click', ()=>choosePref('B'));
+$('pickNone').addEventListener('click', ()=>choosePref('none'));
+
+// ---------- Gemini-as-judge ("AI train") ----------
+const GEMINI_KEY_STORAGE = 'tinytransformer-gemini-key';
+
+function loadSavedGeminiKey(){
+  const saved = localStorage.getItem(GEMINI_KEY_STORAGE);
+  if(saved){
+    $('geminiKey').value = saved;
+    $('geminiKeyStatus').textContent = 'key loaded from this browser';
+    $('geminiKeyStatus').className = 'badge ok';
+  }
+}
+loadSavedGeminiKey();
+
+$('saveGeminiKey').addEventListener('click', ()=>{
+  const key = $('geminiKey').value.trim();
+  if(!key){
+    localStorage.removeItem(GEMINI_KEY_STORAGE);
+    $('geminiKeyStatus').textContent = 'no key saved';
+    $('geminiKeyStatus').className = 'badge';
+    return;
+  }
+  localStorage.setItem(GEMINI_KEY_STORAGE, key);
+  $('geminiKeyStatus').textContent = 'key saved to this browser';
+  $('geminiKeyStatus').className = 'badge ok';
+});
+
+$('aiTrainToggle').addEventListener('change', ()=>{
+  if($('aiTrainToggle').checked){
+    if(!$('geminiKey').value.trim()){
+      alert('Paste and save a Gemini API key first.');
+      $('aiTrainToggle').checked = false;
+      return;
+    }
+    if(!model){
+      alert('Build and train the network first (steps 2 and 3) before turning on AI train.');
+      $('aiTrainToggle').checked = false;
+      return;
+    }
+    log('trainLog', 'AI train turned on — starting automatic judge loop.');
+    runGenerateAB();
+  } else {
+    log('trainLog', 'AI train turned off.');
+  }
+});
+
+let aiJudgeCount = 0;
+
+async function callGeminiJudge(prompt, textA, textB){
+  const key = $('geminiKey').value.trim();
+  const modelId = $('geminiModel').value.trim() || 'gemini-flash-lite-latest';
+  const sys = `You are judging two short auto-generated text continuations from a TINY hand-rolled decoder-only transformer (a few million parameters, trained briefly in a browser). Most outputs will be low quality. Your job is NOT to always crown a winner — "none" is the expected, common answer and you must pick it whenever both options fail the bar below.
+
+Only pick A or B if that option clears ALL of these:
+- Mostly real, recognizable words (not random letter soup)
+- Roughly sane spacing and punctuation
+- No long stretches of repeated characters or nonsense tokens
+- At least somewhat coherent as a phrase or sentence fragment
+
+If EITHER option fails multiple of these, or if both are similarly bad, or if you are not clearly confident one is better, answer "none". Do not pick a "least-bad" winner between two garbage options — reject both instead.
+
+Respond with strictly one JSON object and nothing else:
+{"winner":"A"|"B"|"none","confidence":<0.0-1.0>,"reason":"<one short sentence>"}`;
+  const userMsg = `Prompt used to seed both: ${JSON.stringify(prompt||'(none)')}\n\nOPTION A:\n${textA}\n\nOPTION B:\n${textB}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+  const body = {
+    system_instruction: { parts:[{text:sys}] },
+    contents: [{ role:'user', parts:[{text:userMsg}] }],
+    generationConfig: { temperature:0.1, responseMimeType:'application/json' }
+  };
+  const resp = await fetch(url, {
+    method:'POST',
+    headers: { 'Content-Type':'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(body)
+  });
+  if(!resp.ok){
+    const errText = await resp.text().catch(()=> '');
+    throw new Error(`Gemini API error ${resp.status}: ${errText.slice(0,200)}`);
+  }
+  const data = await resp.json();
+  const raw = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('') || '';
+  let parsed;
+  try{
+    parsed = JSON.parse(raw);
+  } catch(e){
+    const match = raw.match(/\{[\s\S]*\}/);
+    if(match) parsed = JSON.parse(match[0]);
+    else throw new Error('Could not parse Gemini response as JSON: ' + raw.slice(0,150));
+  }
+  let winner = ['A','B','none'].includes(parsed.winner) ? parsed.winner : 'none';
+  const confidence = typeof parsed.confidence === 'number' ? parsed.confidence : 1;
+
+  // Client-side backstop: don't trust the model's self-restraint alone.
+  // Low confidence, or a pick on text that's structurally obvious garbage
+  // (near-zero real words, or long repeated-character runs), gets forced to "none"
+  // regardless of what the API returned — this is what actually stops bad
+  // generations from reaching preferenceStep, rather than relying on prompting alone.
+  if(confidence < 0.55) winner = 'none';
+  if(winner==='A' && looksLikeGarbage(textA)) winner = 'none';
+  if(winner==='B' && looksLikeGarbage(textB)) winner = 'none';
+
+  return { winner, reason: parsed.reason || '', confidence };
+}
+
+// Cheap heuristic gate, independent of the LLM judge: rejects text that is mostly
+// not real words, or contains long runs of a repeated character (a common failure
+// mode for an undertrained char-transformer, same as the GRU). This runs even if
+// the API call fails to parse a confidence value, so garbage can't slip through.
+function looksLikeGarbage(text){
+  const clean = text.trim();
+  if(clean.length < 8) return true;
+  if(/(.)\1{5,}/.test(clean)) return true; // 6+ repeated chars in a row
+  const words = clean.split(/\s+/).filter(Boolean);
+  if(words.length < 3) return true;
+  const wordLike = words.filter(w => /^[A-Za-z][A-Za-z'\-]*[.,!?;:]?$/.test(w));
+  return (wordLike.length / words.length) < 0.5;
+}
+
+async function runAiJudge(){
+  if(!lastAB) return;
+  const verdictEl = $('aiVerdict');
+  verdictEl.className = 'ai-verdict show';
+  verdictEl.innerHTML = '<span class="spin"></span>Gemini is judging A vs B…';
+  try{
+    const genLen = Math.max(20, Math.min(2000, parseInt($('abGenLen').value) || 120));
+    const judgeSlice = Math.min(genLen, 1200);
+    const { winner, reason, confidence } = await callGeminiJudge(lastAB.prompt, decode(lastAB.aIdx.slice(-judgeSlice)), decode(lastAB.bIdx.slice(-judgeSlice)));
+    $('cardA').classList.toggle('ai-pick', winner==='A');
+    $('cardA').classList.toggle('ai-reject', winner==='B');
+    $('cardB').classList.toggle('ai-pick', winner==='B');
+    $('cardB').classList.toggle('ai-reject', winner==='A');
+    const confTxt = typeof confidence === 'number' ? ` (confidence ${confidence.toFixed(2)})` : '';
+    verdictEl.innerHTML = `<b>Gemini picked: ${winner.toUpperCase()}</b>${confTxt}${reason ? ' — ' + reason.replace(/</g,'&lt;') : ''}`;
+    aiJudgeCount++;
+    $('statAiPrefs').textContent = aiJudgeCount;
+    if(winner==='none') $('statAiRejects').textContent = (parseInt($('statAiRejects').textContent)||0)+1;
+    log('trainLog', `AI judge picked ${winner}${confTxt}${reason ? ' (' + reason + ')' : ''}`);
+    await new Promise(r=>setTimeout(r, 500));
+    await choosePref(winner);
+  } catch(err){
+    verdictEl.innerHTML = `<b style="color:var(--warn)">AI judge failed</b> — ${String(err.message||err).replace(/</g,'&lt;')}. Turning AI train off.`;
+    log('trainLog', `AI judge error: ${err.message||err}`);
+    $('aiTrainToggle').checked = false;
+  }
+}
+
+$('genFree').addEventListener('click', async ()=>{
+  const prompt = $('freePrompt').value || '';
+  const len = parseInt($('genLen').value);
+  const temp = parseFloat($('temp').value);
+  $('genOutput').textContent = await generateFromPrompt(prompt, len, temp);
+});
+
+// ---------- Teacher chat training ----------
+// A different, easier-to-judge alternative to the A/B loop above: chat with a
+// real teacher model (Gemini, same key as "4b. AI train"), approve/disapprove
+// each reply, then run genuine supervised training steps directly on the
+// approved (your message -> teacher reply) pairs. No garbled self-generated
+// text to squint at — you're judging a real conversation instead.
+let teacherMessages = []; // {role:'user'|'teacher', text, approved: true|false|null}
+let teacherApproved = []; // [{prompt, reply}] — the actual training set
+let teacherTrainSteps = 0;
+
+function renderTeacherChat(){
+  const log = $('teacherChatLog');
+  if(!teacherMessages.length){
+    log.innerHTML = `<div class="sub" style="font-size:12px; margin:0;">No messages yet — say something to the teacher below.</div>`;
+    return;
+  }
+  log.innerHTML = teacherMessages.map((m,i)=>{
+    if(m.role==='user'){
+      return `<div style="margin-bottom:10px;"><div style="font-size:11px; color:var(--ink-dim); margin-bottom:2px;">YOU</div><div style="color:var(--ink);">${escapeHtml(m.text)}</div></div>`;
+    }
+    const state = m.approved===true ? 'approved' : (m.approved===false ? 'disapproved' : 'pending');
+    const stateBadge = state==='approved'
+      ? `<span class="badge ok">✓ approved</span>`
+      : state==='disapproved'
+        ? `<span class="badge" style="border-color:var(--ink-dim); opacity:0.7;">✗ disapproved</span>`
+        : `<button class="ghost teacher-approve" data-i="${i}" style="padding:4px 10px; font-size:11px;">✓ Approve</button> <button class="ghost teacher-disapprove" data-i="${i}" style="padding:4px 10px; font-size:11px;">✗ Disapprove</button>`;
+    return `<div style="margin-bottom:14px;">
+      <div style="font-size:11px; color:var(--accent); margin-bottom:2px;">TEACHER</div>
+      <div style="color:var(--ink); white-space:pre-wrap; margin-bottom:6px;">${escapeHtml(m.text)}</div>
+      <div>${stateBadge}</div>
+    </div>`;
+  }).join('');
+  log.scrollTop = log.scrollHeight;
+  log.querySelectorAll('.teacher-approve').forEach(btn=>{
+    btn.addEventListener('click', ()=> judgeTeacherReply(parseInt(btn.dataset.i), true));
+  });
+  log.querySelectorAll('.teacher-disapprove').forEach(btn=>{
+    btn.addEventListener('click', ()=> judgeTeacherReply(parseInt(btn.dataset.i), false));
+  });
+}
+
+function judgeTeacherReply(i, approve){
+  const msg = teacherMessages[i];
+  if(!msg || msg.role!=='teacher' || msg.approved!==null) return;
+  msg.approved = approve;
+  if(approve){
+    // the preceding message is always the user turn that prompted this reply
+    const userMsg = teacherMessages[i-1];
+    teacherApproved.push({ prompt: userMsg ? userMsg.text : '', reply: msg.text });
+    $('statApproved').textContent = teacherApproved.length;
+    log('teacherLog', `Approved: "${msg.text.slice(0,60).replace(/\n/g,' ')}${msg.text.length>60?'…':''}"`);
+  } else {
+    $('statDisapproved').textContent = (parseInt($('statDisapproved').textContent)||0) + 1;
+    log('teacherLog', `Disapproved a reply.`);
+  }
+  $('trainTeacher').disabled = !model || teacherApproved.length===0;
+  renderTeacherChat();
+}
+
+async function callGeminiTeacher(){
+  const key = $('geminiKey').value.trim();
+  if(!key){ throw new Error('Paste and save a Gemini API key in the "4b. AI train" panel first.'); }
+  const modelId = $('geminiModel').value.trim() || 'gemini-flash-lite-latest';
+  const personality = $('teacherPersonality').value.trim() || 'Answer naturally and conversationally in 1-3 short sentences.';
+  const sys = `${personality}\n\nYou are chatting with someone who is collecting good example replies to train a tiny hand-rolled character-level transformer model. Just talk naturally as yourself per the personality above — don't mention that you're being used for training unless asked.`;
+  const contents = teacherMessages
+    .filter(m=>m.role==='user' || m.approved!==null || m===teacherMessages[teacherMessages.length-1])
+    .map(m=>({ role: m.role==='user' ? 'user' : 'model', parts:[{text:m.text}] }));
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+  const body = {
+    system_instruction: { parts:[{text:sys}] },
+    contents,
+    generationConfig: { temperature: 0.9 }
+  };
+  const resp = await fetch(url, {
+    method:'POST',
+    headers: { 'Content-Type':'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(body)
+  });
+  if(!resp.ok){
+    const errText = await resp.text().catch(()=> '');
+    throw new Error(`Gemini API error ${resp.status}: ${errText.slice(0,200)}`);
+  }
+  const data = await resp.json();
+  const text = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('') || '';
+  if(!text) throw new Error('Teacher returned an empty response.');
+  return text;
+}
+
+async function sendTeacherMessage(){
+  const text = $('teacherInput').value.trim();
+  if(!text) return;
+  $('teacherInput').value = '';
+  $('teacherSend').disabled = true;
+  teacherMessages.push({ role:'user', text, approved:null });
+  renderTeacherChat();
+  teacherMessages.push({ role:'teacher', text:'…thinking…', approved:null, pending:true });
+  renderTeacherChat();
+  try{
+    const reply = await callGeminiTeacher();
+    const last = teacherMessages[teacherMessages.length-1];
+    last.text = reply; last.pending = false;
+    renderTeacherChat();
+  } catch(err){
+    teacherMessages.pop(); // drop the placeholder — nothing to approve/disapprove for a failed call
+    renderTeacherChat();
+    alert('Teacher failed to reply: ' + (err.message||err));
+  } finally {
+    $('teacherSend').disabled = false;
+  }
+}
+$('teacherSend').addEventListener('click', sendTeacherMessage);
+$('teacherInput').addEventListener('keydown', (e)=>{
+  if(e.key==='Enter'){ e.preventDefault(); sendTeacherMessage(); }
+});
+
+$('exportTeacherData').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(teacherApproved, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'teacher-approved-examples.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+$('importTeacherDataBtn').addEventListener('click', ()=> $('importTeacherData').click());
+$('importTeacherData').addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if(!Array.isArray(parsed)) throw new Error('Expected a JSON array of {prompt, reply} objects.');
+    const valid = parsed.filter(p => p && typeof p.prompt==='string' && typeof p.reply==='string');
+    teacherApproved.push(...valid);
+    $('statApproved').textContent = teacherApproved.length;
+    $('trainTeacher').disabled = !model || teacherApproved.length===0;
+    log('teacherLog', `Imported ${valid.length} example(s) from ${file.name} (total now ${teacherApproved.length}).`);
+  } catch(err){
+    alert('Could not import that file: ' + (err.message||err));
+  } finally {
+    e.target.value = '';
+  }
+});
+$('clearTeacherData').addEventListener('click', ()=>{
+  if(!teacherApproved.length) return;
+  if(!confirm(`Clear all ${teacherApproved.length} approved example(s)? This does not undo any training already run on them.`)) return;
+  teacherApproved = [];
+  $('statApproved').textContent = '0';
+  $('trainTeacher').disabled = true;
+  log('teacherLog', 'Cleared approved examples.');
+});
+
+$('trainTeacher').addEventListener('click', async ()=>{
+  if(!model){ alert('Build a model first (step 2 above).'); return; }
+  if(!teacherApproved.length){ alert('Approve at least one teacher reply first.'); return; }
+  const epochs = Math.max(1, Math.min(100, parseInt($('teacherEpochs').value)||8));
+  const lr = parseFloat($('teacherLr').value) || 0.003;
+  $('trainTeacher').disabled = true;
+  let stepsThisRun = 0, lastLoss = 0, skipped = 0;
+  try{
+    for(let e=0; e<epochs; e++){
+      // shuffle order each epoch so the model doesn't just memorize a fixed sequence
+      const order = teacherApproved.map((_,i)=>i);
+      for(let i=order.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [order[i],order[j]]=[order[j],order[i]]; }
+      for(const idx of order){
+        const {prompt, reply} = teacherApproved[idx];
+        // Separator gives the network a consistent boundary to learn "reply starts here"
+        // from — matches the same seed+continuation shape used everywhere else in this app.
+        const full = encode(prompt + '\n' + reply);
+        if(full.length < 2){ skipped++; continue; }
+        // Slide over the pair in non-overlapping chunks no longer than the model's
+        // built sequence length (position embeddings only go up to builtSeqLen).
+        for(let start=0; start<full.length-1; start+=builtSeqLen){
+          const chunk = full.slice(start, Math.min(full.length, start+builtSeqLen+1));
+          if(chunk.length < 2) continue;
+          const seqLen = chunk.length - 1;
+          const { lastLoss: loss } = await workerCall('trainSteps', { idxAll: chunk, seqLen, lr, n:1, microBatch:1 });
+          lastLoss = loss;
+          stepsThisRun++;
+          teacherTrainSteps++;
+        }
+      }
+      $('statTeacherSteps').textContent = teacherTrainSteps;
+      log('teacherLog', `Epoch ${e+1}/${epochs} done · ${stepsThisRun} steps so far this run · last loss ${lastLoss.toFixed(3)}`);
+      // yield to the UI between epochs so the page doesn't feel frozen on larger datasets
+      await new Promise(r=>setTimeout(r, 0));
+    }
+    $('statStep').textContent = (parseInt($('statStep').textContent.replace(/,/g,''))||trainStepCount||0) + stepsThisRun;
+    $('modelStatus').textContent = 'trained on teacher examples · ' + teacherTrainSteps + ' teacher steps';
+    $('modelStatus').className = 'badge ok';
+    log('teacherLog', `Finished: ${epochs} epoch(s), ${stepsThisRun} steps this run${skipped?`, skipped ${skipped} too-short example(s)`:''}.`);
+  } catch(err){
+    log('teacherLog', `Training failed: ${err.message||err}`);
+    alert('Teacher training failed: ' + (err.message||err));
+  } finally {
+    $('trainTeacher').disabled = !model || teacherApproved.length===0;
+  }
+});
+
+
+$('saveModel').addEventListener('click', async ()=>{
+  if(!model){ alert('Build a model first.'); return; }
+  const name = $('saveName').value.trim() || 'tiny-transformer-1';
+  const { model: serializedModel } = await workerCall('serialize', {});
+  const payload = {
+    model: serializedModel,
+    vocab, charToIdx, corpusText, trainStepCount, prefCount, builtSeqLen
+  };
+  await dbSave(name, payload);
+  log('saveLog', `Saved as "${name}"`);
+});
+
+$('loadModel').addEventListener('click', async ()=>{
+  const name = $('saveName').value.trim();
+  const rec = await dbLoad(name);
+  if(!rec){ log('saveLog', `No save named "${name}"`); return; }
+  const d = rec.data;
+  const { paramCount } = await workerCall('load', { model: d.model });
+  model = { paramCount };
+  vocab = d.vocab; charToIdx = d.charToIdx; corpusText = d.corpusText;
+  trainStepCount = d.trainStepCount||0; prefCount = d.prefCount||0;
+  builtSeqLen = d.builtSeqLen || d.model.maxSeqLen || 48;
+  $('corpus').value = corpusText;
+  $('corpusStat').textContent = corpusText.length + ' characters';
+  $('statParams').textContent = model.paramCount.toLocaleString();
+  $('statVocab').textContent = vocab.length;
+  $('statStep').textContent = trainStepCount;
+  $('statPrefs').textContent = prefCount;
+  $('dModel').value = d.model.dModel; $('nHeads').value = d.model.nHeads;
+  $('nLayers').value = d.model.nLayers; $('dHidden').value = d.model.dHidden;
+  $('seqLen').value = builtSeqLen;
+  $('modelStatus').textContent = 'loaded from save · ' + trainStepCount + ' steps';
+  $('modelStatus').className = 'badge ok';
+  ['trainBatch','trainAuto','trainTimed','genAB','genFree'].forEach(id=>$(id).disabled=false);
+  $('trainTeacher').disabled = teacherApproved.length===0;
+  log('saveLog', `Loaded "${name}"`);
+});
+
+$('listSaves').addEventListener('click', async ()=>{
+  const keys = await dbList();
+  log('saveLog', keys.length ? `Saves: ${keys.join(', ')}` : 'No saves yet.');
+});
+
+$('deleteSave').addEventListener('click', async ()=>{
+  const name = $('saveName').value.trim();
+  await dbDelete(name);
+  log('saveLog', `Deleted "${name}" (if it existed)`);
+});
+
+const SAMPLE_TEXT = `The history of astronomy is the history of the study of the heavens. Ancient astronomers were able to differentiate between stars and planets, since stars remain relatively fixed over centuries while planets will move an appreciable amount during a comparatively short time. Ancient cultures identified celestial objects with gods and spirits, and related these objects and their movements to phenomena such as rain, drought, seasons, and tides.
+
+Astronomy is one of the oldest natural sciences. The early civilizations in recorded history made methodical observations of the night sky. These include the Egyptians, Mesopotamians, Greeks, Indians, Chinese, Maya, and many ancient indigenous peoples of the Americas. In the past, astronomy included disciplines as diverse as astrometry, celestial navigation, observational astronomy, and the making of calendars.
+
+Professional astronomy is split into observational and theoretical branches. Observational astronomy is focused on acquiring data from observations of astronomical objects. This data is then analyzed using basic principles of physics. Theoretical astronomy is oriented toward the development of computer or analytical models to describe astronomical objects and phenomena. These two fields complement each other, with theoretical astronomy seeking to explain observational results and observations being used to confirm theoretical results.
+
+Astronomy is one of the few sciences in which amateurs play an active role. This is especially true for the discovery and observation of transient events. Amateur astronomers have helped with many important discoveries, such as finding new comets.`;
+
+// ================= APP SHELL: view switching =================
+function showView(name){
+  $('trainView').classList.toggle('active', name==='train');
+  $('chatView').classList.toggle('active', name==='chat');
+  $('navTrain').classList.toggle('active', name==='train');
+  $('navNewChat').classList.toggle('active', name==='chat' && !currentChatId);
+  document.querySelectorAll('.side-chat-item').forEach(el=>{
+    el.classList.toggle('active', name==='chat' && el.dataset.id===currentChatId);
+  });
+}
+$('navTrain').addEventListener('click', ()=> showView('train'));
+$('navNewChat').addEventListener('click', ()=> startNewChat());
+
+// ================= CHAT SETTINGS (temperature / tokens / system prompt) =================
+// One shared settings object, editable from either popover instance (hero or thread composer).
+let chatSettings = { temperature: 0.8, maxTokens: 300, systemPrompt: '' };
+
+function settingsPopHTML(){
+  return `
+    <div class="sp-row">
+      <label>Temperature <span id="spTempVal">${chatSettings.temperature.toFixed(2)}</span></label>
+      <input type="range" class="sp-temp" min="0.3" max="1.5" step="0.05" value="${chatSettings.temperature}">
+    </div>
+    <div class="sp-row">
+      <label>Tokens per reply</label>
+      <input type="number" class="sp-tokens" min="20" max="1000" step="20" value="${chatSettings.maxTokens}">
+    </div>
+    <div class="sp-row" style="margin-bottom:0;">
+      <label>System prompt <span></span></label>
+      <textarea class="sp-sys" rows="3" placeholder="e.g. Answer only in single sentences.">${chatSettings.systemPrompt.replace(/</g,'&lt;')}</textarea>
+    </div>
+  `;
+}
+function wireSettingsPop(popEl){
+  popEl.innerHTML = settingsPopHTML();
+  const tempInput = popEl.querySelector('.sp-temp');
+  const tempVal = popEl.querySelector('#spTempVal');
+  const tokensInput = popEl.querySelector('.sp-tokens');
+  const sysInput = popEl.querySelector('.sp-sys');
+  tempInput.addEventListener('input', ()=>{
+    chatSettings.temperature = parseFloat(tempInput.value);
+    tempVal.textContent = chatSettings.temperature.toFixed(2);
+  });
+  tokensInput.addEventListener('change', ()=>{
+    chatSettings.maxTokens = Math.max(20, Math.min(1000, parseInt(tokensInput.value)||300));
+  });
+  sysInput.addEventListener('input', ()=>{
+    chatSettings.systemPrompt = sysInput.value;
+  });
+}
+function toggleSettingsPop(popEl){
+  const willShow = !popEl.classList.contains('show');
+  document.querySelectorAll('.settings-pop').forEach(p=>p.classList.remove('show'));
+  if(willShow){ wireSettingsPop(popEl); popEl.classList.add('show'); }
+}
+$('settingsBtnHero').addEventListener('click', (e)=>{ e.stopPropagation(); toggleSettingsPop($('settingsPopHero')); });
+$('settingsBtn').addEventListener('click', (e)=>{ e.stopPropagation(); toggleSettingsPop($('settingsPop')); });
+document.addEventListener('click', ()=> document.querySelectorAll('.settings-pop').forEach(p=>p.classList.remove('show')));
+document.querySelectorAll('.settings-pop').forEach(p=> p.addEventListener('click', e=>e.stopPropagation()));
+
+// ================= MODEL PICKER (loads a Train-saved model for chat) =================
+let chatModelName = null; // name of the currently loaded save, for display + chat records
+
+async function refreshModelPicker(){
+  const menu = $('modelPickerMenu');
+  let names;
+  try{
+    names = await dbList();
+  } catch(err){
+    menu.innerHTML = `<div class="mp-empty" style="color:var(--warn);">Couldn't read saved models: ${String(err.message||err).replace(/</g,'&lt;')}</div>`;
+    return;
+  }
+  if(!names.length){
+    menu.innerHTML = `<div class="mp-empty">No saved models yet — build and save one in Train first.</div>`;
+    $('noModelNote').style.display = chatModelName ? 'none' : 'block';
+    return;
+  }
+  menu.innerHTML = names.map(n=>`<div class="mp-item" data-name="${n.replace(/"/g,'&quot;')}"><span>${n}</span><span class="mp-sub">saved model</span></div>`).join('');
+  menu.querySelectorAll('.mp-item').forEach(el=>{
+    el.addEventListener('click', async ()=>{
+      menu.classList.remove('show');
+      try{
+        await loadModelForChat(el.dataset.name);
+      } catch(err){
+        alert('Could not load that model: ' + (err.message||err));
+      }
+    });
+  });
+}
+$('modelPickerBtn').addEventListener('click', async (e)=>{
+  e.stopPropagation();
+  const menu = $('modelPickerMenu');
+  const willShow = !menu.classList.contains('show');
+  document.querySelectorAll('.model-picker-menu').forEach(m=>m.classList.remove('show'));
+  if(willShow){
+    menu.innerHTML = `<div class="mp-empty">Loading…</div>`;
+    menu.classList.add('show'); // show immediately so errors are visible instead of the menu never appearing
+    await refreshModelPicker();
+  }
+});
+document.addEventListener('click', ()=> $('modelPickerMenu').classList.remove('show'));
+$('modelPickerMenu').addEventListener('click', e=>e.stopPropagation());
+
+async function loadModelForChat(name){
+  const rec = await dbLoad(name);
+  if(!rec){ throw new Error(`No saved model named "${name}" was found.`); }
+  const d = rec.data;
+  const { paramCount } = await workerCall('load', { model: d.model });
+  model = { paramCount };
+  vocab = d.vocab; charToIdx = d.charToIdx; corpusText = d.corpusText;
+  builtSeqLen = d.builtSeqLen || d.model.maxSeqLen || 48;
+  chatModelName = name;
+  $('modelPickerLabel').textContent = name;
+  $('noModelNote').style.display = 'none';
+}
+
+// ================= CHAT STATE + PERSISTENCE =================
+let currentChatId = null;
+let currentChatMessages = []; // {role:'user'|'assistant', text}
+
+function newChatId(){ return 'chat_' + Date.now() + '_' + Math.floor(Math.random()*1e6); }
+
+function renderSideChats(chats){
+  const el = $('sideChats');
+  if(!chats.length){ el.innerHTML = `<div class="side-empty">No saved chats yet</div>`; return; }
+  el.innerHTML = chats.map(c=>`
+    <div class="side-chat-item ${c.id===currentChatId?'active':''}" data-id="${c.id}">
+      <span>${(c.title||'New chat').replace(/</g,'&lt;')}</span>
+      <span class="del" data-del="${c.id}">✕</span>
+    </div>
+  `).join('');
+  el.querySelectorAll('.side-chat-item').forEach(item=>{
+    item.addEventListener('click', (e)=>{
+      if(e.target.dataset.del) return;
+      openChat(item.dataset.id);
+    });
+  });
+  el.querySelectorAll('[data-del]').forEach(delBtn=>{
+    delBtn.addEventListener('click', async (e)=>{
+      e.stopPropagation();
+      try{
+        await dbDeleteChat(delBtn.dataset.del);
+        if(currentChatId === delBtn.dataset.del) startNewChat();
+      } catch(err){
+        alert('Could not delete chat: ' + (err.message||err));
+      }
+      await refreshSideChats();
+    });
+  });
+}
+async function refreshSideChats(){
+  try{
+    const chats = await dbListChats();
+    renderSideChats(chats);
+  } catch(err){
+    $('sideChats').innerHTML = `<div class="side-empty" style="color:var(--shell-accent);">Saved chats unavailable: ${String(err.message||err).replace(/</g,'&lt;')}</div>`;
+  }
+}
+
+function chatTitleFrom(messages){
+  const firstUser = messages.find(m=>m.role==='user');
+  if(!firstUser) return 'New chat';
+  return firstUser.text.slice(0,40) + (firstUser.text.length>40 ? '…' : '');
+}
+
+async function persistCurrentChat(){
+  if(!currentChatId || !currentChatMessages.length) return;
+  try{
+    await dbSaveChat({
+      id: currentChatId,
+      title: chatTitleFrom(currentChatMessages),
+      messages: currentChatMessages,
+      modelName: chatModelName,
+      ts: Date.now()
+    });
+  } catch(err){
+    console.error('Could not save chat:', err);
+  }
+  await refreshSideChats();
+}
+
+function startNewChat(){
+  currentChatId = null;
+  currentChatMessages = [];
+  $('chatHero').style.display = 'flex';
+  $('chatThread').style.display = 'none';
+  $('chatComposerWrap').style.display = 'none';
+  $('heroInput').value = '';
+  $('chatThreadInner').innerHTML = '';
+  showView('chat');
+}
+
+async function openChat(id){
+  let chats;
+  try{
+    chats = await dbListChats();
+  } catch(err){
+    alert('Could not open saved chats: ' + (err.message||err));
+    return;
+  }
+  const chat = chats.find(c=>c.id===id);
+  if(!chat) return;
+  currentChatId = chat.id;
+  currentChatMessages = chat.messages.slice();
+  if(chat.modelName && chat.modelName !== chatModelName){
+    try{
+      await loadModelForChat(chat.modelName);
+    } catch(err){
+      alert('Could not reload the model for this chat ("' + chat.modelName + '"): ' + (err.message||err) + '\n\nYou can pick a different model from the top bar.');
+    }
+  }
+  $('chatHero').style.display = 'none';
+  $('chatThread').style.display = 'block';
+  $('chatComposerWrap').style.display = 'block';
+  renderThread();
+  showView('chat');
+  renderSideChats(chats);
+}
+
+function renderThread(){
+  const inner = $('chatThreadInner');
+  inner.innerHTML = currentChatMessages.map(m=>{
+    if(m.role==='user'){
+      return `<div class="msg-user">${escapeHtml(m.text)}</div>`;
+    }
+    return `<div class="msg-row-assistant">
+      <svg class="msg-assistant-logo" width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M10 0 L11.4 8.6 L20 10 L11.4 11.4 L10 20 L8.6 11.4 L0 10 L8.6 8.6 Z" fill="#d97757"/></svg>
+      <div class="msg-assistant">${escapeHtml(m.text)}</div>
+    </div>`;
+  }).join('');
+  $('chatThread').scrollTop = inner.scrollHeight;
+}
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ================= SENDING A MESSAGE =================
+async function sendChatMessage(text){
+  text = text.trim();
+  if(!text) return;
+  if(!model || !vocab.length){ alert('Pick a saved model above first.'); return; }
+
+  if(!currentChatId) currentChatId = newChatId();
+  const firstMessage = currentChatMessages.length===0;
+  currentChatMessages.push({role:'user', text});
+
+  $('chatHero').style.display = 'none';
+  $('chatThread').style.display = 'block';
+  $('chatComposerWrap').style.display = 'block';
+  renderThread();
+
+  // System prompt is prepended as seed context the model reads before your message,
+  // same mechanism as the free-generation prompt in Train — this tiny char-model has
+  // no real instruction-following, so it's a soft nudge on style/topic, not a hard rule.
+  const seedText = (chatSettings.systemPrompt ? chatSettings.systemPrompt + '\n' : '') + text;
+  const reply = await generateFromPrompt(seedText, chatSettings.maxTokens, chatSettings.temperature);
+  // Strip the seed back off so the shown reply is just the new continuation.
+  const replyOnly = reply.startsWith(seedText) ? reply.slice(seedText.length) : reply;
+  currentChatMessages.push({role:'assistant', text: replyOnly || '(the model produced nothing — try a lower temperature or more training)'});
+  renderThread();
+  await persistCurrentChat();
+  if(firstMessage) showView('chat');
+}
+
+function autoGrow(ta){
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(200, ta.scrollHeight) + 'px';
+}
+$('heroInput').addEventListener('input', ()=>autoGrow($('heroInput')));
+$('chatInput').addEventListener('input', ()=>autoGrow($('chatInput')));
+
+$('heroSendBtn').addEventListener('click', async ()=>{
+  const val = $('heroInput').value;
+  $('heroInput').value = '';
+  await sendChatMessage(val);
+});
+$('heroInput').addEventListener('keydown', async (e)=>{
+  if(e.key==='Enter' && !e.shiftKey){
+    e.preventDefault();
+    const val = $('heroInput').value;
+    $('heroInput').value = '';
+    await sendChatMessage(val);
+  }
+});
+$('chatSendBtn').addEventListener('click', async ()=>{
+  const val = $('chatInput').value;
+  $('chatInput').value = '';
+  autoGrow($('chatInput'));
+  await sendChatMessage(val);
+});
+$('chatInput').addEventListener('keydown', async (e)=>{
+  if(e.key==='Enter' && !e.shiftKey){
+    e.preventDefault();
+    const val = $('chatInput').value;
+    $('chatInput').value = '';
+    autoGrow($('chatInput'));
+    await sendChatMessage(val);
+  }
+});
+document.querySelectorAll('.chip').forEach(chip=>{
+  chip.addEventListener('click', ()=>{
+    $('heroInput').value = chip.textContent + ' ';
+    $('heroInput').focus();
+  });
+});
+
+// ================= INIT =================
+(async function initShell(){
+  if(typeof indexedDB === 'undefined' || !indexedDB){
+    // Model saves and chat history won't work at all in this context — tell the
+    // user plainly instead of leaving Train/Chat silently broken. This mainly
+    // happens when the file is previewed inside a sandboxed iframe rather than
+    // opened directly as its own page/tab, or in some private-browsing modes.
+    const warn = document.createElement('div');
+    warn.style.cssText = 'flex-shrink:0; background:#3a2a1a; color:#ffdca8; font-family:var(--shell-sans); font-size:13px; padding:10px 16px; text-align:center; border-bottom:1px solid #6b4a24;';
+    warn.textContent = 'Local storage (IndexedDB) isn\'t available here, so saving/loading models and chats won\'t work. Try opening this HTML file directly in a normal browser tab instead of a preview/embedded view.';
+    const shell = document.querySelector('.app-shell');
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'display:flex; flex-direction:column; height:100vh; width:100vw;';
+    shell.parentNode.insertBefore(wrapper, shell);
+    shell.style.height = 'auto';
+    shell.style.flex = '1';
+    shell.style.minHeight = '0';
+    wrapper.appendChild(warn);
+    wrapper.appendChild(shell);
+  }
+  try{
+    await refreshSideChats();
+  } catch(err){
+    console.error('Failed to load saved chats on startup:', err);
+  }
+  showView('train'); // land on Train first, matching "keep train menu the same" as the default working view
+})();
+
+
+</script>
+</body>
+</html>
